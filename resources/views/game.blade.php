@@ -24,7 +24,7 @@
     <meta name="twitter:image" content="{{ asset('images/thumb2.png') }}">
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }

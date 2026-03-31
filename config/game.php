@@ -39,4 +39,20 @@ return [
     */
     'chording_enabled' => (bool) env('GAME_CHORDING_ENABLED', true),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Cursor sharing
+    |--------------------------------------------------------------------------
+    |
+    | GAME_CURSOR_INTERVAL – how often (seconds) each client sends its cursor
+    |                        position to the server and receives others'.
+    |                        Default: 3
+    | GAME_CURSOR_TTL      – a player's cursor is shown to others only while
+    |                        their last_active_at is within this many seconds.
+    |                        Default: 60
+    |
+    */
+    'cursor_interval' => (int) env('GAME_CURSOR_INTERVAL', 3),
+    'cursor_ttl'      => (int) env('GAME_CURSOR_TTL', 60),
+
 ];

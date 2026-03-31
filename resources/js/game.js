@@ -40,22 +40,66 @@ const state = {
 };
 
 let cursorRefreshTimer = null;
+let lastCursorCell = null;
+let cursorAnimFrame = null;
+
+function startCursorAnimLoop() {
+    if (cursorAnimFrame) return;
+    function loop() {
+        render();
+        const now = Date.now();
+        const animating = [...state.cursors.values()].some(
+            c => c.moveStart !== null && now < c.moveStart + CURSOR_ANIM_MS
+        );
+        if (animating) {
+            cursorAnimFrame = requestAnimationFrame(loop);
+        } else {
+            cursorAnimFrame = null;
+        }
+    }
+    cursorAnimFrame = requestAnimationFrame(loop);
+}
 
 function recordCursor(playerId, cx, cy, color, username) {
-    state.cursors.set(playerId, { cx, cy, color, username, lastSeen: Date.now() });
+    const existing = state.cursors.get(playerId);
+    const moved    = !existing || existing.cx !== cx || existing.cy !== cy;
+    state.cursors.set(playerId, {
+        cx, cy,
+        prevCx:    existing ? existing.cx : cx,
+        prevCy:    existing ? existing.cy : cy,
+        moveStart: moved ? Date.now() : (existing?.moveStart ?? null),
+        color, username,
+        lastSeen:  Date.now(),
+    });
+    if (moved) startCursorAnimLoop();
     // Refresh render every second while any cursor is active, to expire them on time
     if (!cursorRefreshTimer) {
         cursorRefreshTimer = setInterval(() => {
             const now = Date.now();
             let any = false;
             for (const [id, c] of state.cursors) {
-                if (now - c.lastSeen > 10_000) state.cursors.delete(id);
+                if (now - c.lastSeen > CURSOR_EXPIRY_MS) state.cursors.delete(id);
                 else any = true;
             }
             if (!any) { clearInterval(cursorRefreshTimer); cursorRefreshTimer = null; }
             render();
         }, 1_000);
     }
+}
+
+let cursorPollTimer = null;
+
+function startCursorPoll() {
+    if (cursorPollTimer) return;
+    const intervalMs = (window.GAME_CURSOR_INTERVAL ?? 3) * 1000;
+    cursorPollTimer = setInterval(async () => {
+        if (!state.myPlayerId || lastCursorCell === null) return;
+        const data = await apiPost('/game/cursor', { x: lastCursorCell.x, y: lastCursorCell.y });
+        if (!data.ok) return;
+        for (const c of data.cursors ?? []) {
+            recordCursor(c.playerId, c.x, c.y, c.color, c.username);
+        }
+    }, intervalMs);
 }
 
 // ─── Canvas / viewport ───────────────────────────────────────────────────────
@@ -130,6 +174,8 @@ function cellInBounds(x, y) {
 
 const ZOOM_MAX = window.GAME_ZOOM_MAX ?? 10;
 const ZOOM_MIN_FLOOR = window.GAME_ZOOM_MIN ?? 0.04;
+const CURSOR_EXPIRY_MS = (window.GAME_CURSOR_INTERVAL ?? 3) * 3 * 1000;
+const CURSOR_ANIM_MS   = (window.GAME_CURSOR_INTERVAL ?? 3) * 900;  // 90 % of the poll interval
 
 /**
  * Minimum zoom level — scales dynamically with viewport so that at most
@@ -189,9 +235,20 @@ function render() {
 
 function drawCursors(cellPx, now) {
     for (const [, c] of state.cursors) {
-        if (now - c.lastSeen > 10_000) continue;
-        const sx = c.cx * cellPx + pan.x;
-        const sy = c.cy * cellPx + pan.y;
+        if (now - c.lastSeen > CURSOR_EXPIRY_MS) continue;
+
+        // Interpolate from previous cell to current cell
+        let t = 1;
+        if (c.moveStart !== null) {
+            t = Math.min(1, (now - c.moveStart) / CURSOR_ANIM_MS);
+            // Ease-in-out cubic
+            t = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+        const drawCx = (c.prevCx ?? c.cx) + (c.cx - (c.prevCx ?? c.cx)) * t;
+        const drawCy = (c.prevCy ?? c.cy) + (c.cy - (c.prevCy ?? c.cy)) * t;
+
+        const sx = drawCx * cellPx + pan.x;
+        const sy = drawCy * cellPx + pan.y;
         if (sx + cellPx < 0 || sx > canvas.width || sy + cellPx < 0 || sy > canvas.height) continue;
         // Colored ring around the cell
         ctx.strokeStyle = c.color;
@@ -496,6 +553,10 @@ async function apiReveal(x, y) {
             state.flagged.set(idx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(idx);
             addDetonation(idx);
+            if (data.newScore != null) {
+                state.myScore = data.newScore;
+                updatePlayerHUD();
+            }
             render();
         }
         return;
@@ -556,6 +617,10 @@ async function apiChord(x, y) {
             state.flagged.set(data.mineIdx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(data.mineIdx);
             addDetonation(data.mineIdx);
+            if (data.newScore != null) {
+                state.myScore = data.newScore;
+                updatePlayerHUD();
+            }
             render();
         }
         if (data.reason === 'chording_disabled') {
@@ -584,6 +649,9 @@ function applyReveal(data) {
     if (data.newScore != null) {
         state.myScore = data.newScore;
         updatePlayerHUD();
+    }
+    if (data.bonusPoints > 0) {
+        showToast(`🎯 +${data.bonusPoints} bonus pts (every 5th clear)!`);
     }
     render();
     updateHUD();
@@ -685,6 +753,7 @@ async function loadState() {
 
     updateHUD();
     updatePlayerHUD();
+    startCursorPoll();
 
     // If they previously clicked "Just spectate", clear that flag now that
     // they're a proper registered player.
@@ -1041,6 +1110,8 @@ function updatePlayerHUD() {
         scoreEl.textContent = `${state.myScore.toLocaleString()} pts`;
         scoreEl.title = `Lifetime: ${state.myLifetimeScore.toLocaleString()} pts`;
         scoreEl.classList.remove('hidden');
+        scoreEl.classList.toggle('text-red-400', state.myScore < 0);
+        scoreEl.classList.toggle('text-emerald-400', state.myScore >= 0);
     }
 }
 
@@ -1163,6 +1234,7 @@ async function joinPlayer(username, color) {
     hideOnboarding();
     updateHUD();
     updatePlayerHUD();
+    startCursorPoll();
 }
 
 async function rejoinPlayer(username, password) {
@@ -1186,6 +1258,7 @@ async function rejoinPlayer(username, password) {
     hideOnboarding();
     updateHUD();
     updatePlayerHUD();
+    startCursorPoll();
 }
 
 // ─── Onboarding event listeners ───────────────────────────────────────────────
@@ -1329,6 +1402,9 @@ canvas.addEventListener('mousemove', (e) => {
         return;
     }
     const idx   = y * state.width + x;
+
+    // Track for cursor reporting
+    lastCursorCell = { x, y };
 
     // Cell hover highlight
     if (hoverIdx !== idx) { hoverIdx = idx; render(); }

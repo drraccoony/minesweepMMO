@@ -11,6 +11,7 @@ Route::post('/game/reveal/{x}/{y}', [GameController::class, 'reveal'])->whereNum
 Route::post('/game/flag/{x}/{y}', [GameController::class, 'flag'])->whereNumber(['x', 'y']);
 Route::post('/game/chord/{x}/{y}', [GameController::class, 'chord'])->whereNumber(['x', 'y']);
 Route::post('/game/reset', [GameController::class, 'reset']);
+Route::post('/game/cursor', [GameController::class, 'cursor']);
 
 Route::post('/player/join',   [PlayerController::class, 'join']);
 Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
