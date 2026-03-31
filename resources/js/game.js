@@ -532,3 +532,4 @@ window.addEventListener('resize', resize);
 
 resize();
 setupEcho();
+loadState();
