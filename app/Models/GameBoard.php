@@ -1,0 +1,166 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class GameBoard extends Model
+{
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status'];
+
+    protected $casts = [
+        'mines'    => 'array',   // [idx, ...]
+        'revealed' => 'array',   // [[idx, count], ...]
+        'flagged'  => 'array',   // [idx, ...]
+    ];
+
+    // ─── Factory ─────────────────────────────────────────────────────────────
+
+    public static function createFresh(): self
+    {
+        return static::create([
+            'width'      => 200,
+            'height'     => 100,
+            'mine_count' => 3600,
+            'mines'      => [],
+            'revealed'   => [],
+            'flagged'    => [],
+            'status'     => 'new',
+        ]);
+    }
+
+    public static function current(): self
+    {
+        return static::first() ?? static::createFresh();
+    }
+
+    // ─── Mine generation ──────────────────────────────────────────────────────
+
+    /**
+     * Place mines randomly, keeping the clicked cell and its neighbours safe.
+     */
+    public function generateMines(int $safeX, int $safeY): void
+    {
+        // Build a set of safe indices (the clicked cell + 8 neighbours)
+        $safeSet = [];
+        for ($dy = -1; $dy <= 1; $dy++) {
+            for ($dx = -1; $dx <= 1; $dx++) {
+                $nx = $safeX + $dx;
+                $ny = $safeY + $dy;
+                if ($nx >= 0 && $nx < $this->width && $ny >= 0 && $ny < $this->height) {
+                    $safeSet[$ny * $this->width + $nx] = true;
+                }
+            }
+        }
+
+        $total     = $this->width * $this->height;
+        $available = [];
+        for ($i = 0; $i < $total; $i++) {
+            if (!isset($safeSet[$i])) {
+                $available[] = $i;
+            }
+        }
+
+        shuffle($available);
+        $this->mines = array_slice($available, 0, $this->mine_count);
+    }
+
+    // ─── BFS flood-reveal ────────────────────────────────────────────────────
+
+    /**
+     * Flood-reveal starting from (x, y).
+     * Returns newly revealed cells as [[idx, count], ...].
+     */
+    public function floodReveal(int $x, int $y): array
+    {
+        $mineSet = array_flip($this->mines ?? []);
+
+        // Build O(1) lookup map from stored pairs
+        $revMap  = [];   // [idx => count]
+        foreach ($this->revealed ?? [] as [$idx, $count]) {
+            $revMap[$idx] = $count;
+        }
+
+        $flagSet = array_flip($this->flagged ?? []);
+
+        $startIdx = $y * $this->width + $x;
+
+        // Skip if already revealed or flagged
+        if (array_key_exists($startIdx, $revMap) || array_key_exists($startIdx, $flagSet)) {
+            return [];
+        }
+
+        $queue   = [[$x, $y]];
+        $queued  = [$startIdx => true];
+        $head    = 0;
+        $newPairs = [];
+
+        while ($head < count($queue)) {
+            [$cx, $cy] = $queue[$head++];
+            $idx = $cy * $this->width + $cx;
+
+            if (array_key_exists($idx, $revMap) || array_key_exists($idx, $flagSet)) {
+                continue;
+            }
+
+            $count           = $this->adjacentMineCount($cx, $cy, $mineSet);
+            $revMap[$idx]    = $count;
+            $newPairs[]      = [$idx, $count];
+
+            if ($count === 0) {
+                foreach ($this->neighbours($cx, $cy) as [$nx, $ny]) {
+                    $nIdx = $ny * $this->width + $nx;
+                    if (!array_key_exists($nIdx, $revMap) && !array_key_exists($nIdx, $queued)) {
+                        $queue[]        = [$nx, $ny];
+                        $queued[$nIdx]  = true;
+                    }
+                }
+            }
+        }
+
+        // Persist revealed as [[idx, count], ...]
+        $pairs = [];
+        foreach ($revMap as $idx => $count) {
+            $pairs[] = [$idx, $count];
+        }
+        $this->revealed = $pairs;
+
+        return $newPairs;
+    }
+
+    public function isWon(): bool
+    {
+        return count($this->revealed ?? []) >= ($this->width * $this->height - count($this->mines ?? []));
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    private function adjacentMineCount(int $x, int $y, array $mineSet): int
+    {
+        $count = 0;
+        foreach ($this->neighbours($x, $y) as [$nx, $ny]) {
+            if (isset($mineSet[$ny * $this->width + $nx])) {
+                $count++;
+            }
+        }
+        return $count;
+    }
+
+    private function neighbours(int $x, int $y): array
+    {
+        $result = [];
+        for ($dy = -1; $dy <= 1; $dy++) {
+            for ($dx = -1; $dx <= 1; $dx++) {
+                if ($dx === 0 && $dy === 0) {
+                    continue;
+                }
+                $nx = $x + $dx;
+                $ny = $y + $dy;
+                if ($nx >= 0 && $nx < $this->width && $ny >= 0 && $ny < $this->height) {
+                    $result[] = [$nx, $ny];
+                }
+            }
+        }
+        return $result;
+    }
+}
