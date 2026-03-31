@@ -19,7 +19,7 @@
     <canvas id="game-canvas" class="block touch-none"></canvas>
 
     {{-- HUD --}}
-    <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-3 px-4 py-2 bg-slate-900/80 backdrop-blur border-b border-slate-700 text-sm font-mono z-10">
+    <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-3 px-4 py-2 bg-slate-900/90 backdrop-blur-xs border-b border-slate-700 text-sm font-mono z-10">
         <span class="font-bold text-base text-emerald-400 shrink-0">MinesweepOnline</span>
         <span id="hud-status"  class="text-slate-300 truncate">Loading…</span>
         <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>

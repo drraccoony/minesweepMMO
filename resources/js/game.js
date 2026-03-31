@@ -729,9 +729,9 @@ function pushFeed(icon, text, color) {
 function updateHUD() {
     const safeTotal = state.width * state.height - state.mineCount;
     const labels    = {
-        new:     '⏳ Waiting for first click…',
-        playing: '🎮 Playing',
-        won:     '🎉 Board Cleared!',
+        new:     'Waiting for first click…',
+        playing: 'Game Active',
+        won:     'Board Cleared!',
     };
     document.getElementById('hud-status').textContent =
         labels[state.status] ?? state.status;
@@ -820,19 +820,40 @@ function hideTimeoutOverlay() {
 // ─── Player colours ───────────────────────────────────────────────────────────
 
 const PLAYER_COLORS = [
+    // Reds & Pinks
     '#ef4444', // Red
-    '#f97316', // Orange
-    '#eab308', // Yellow
-    '#22c55e', // Green
-    '#14b8a6', // Teal
-    '#3b82f6', // Blue
-    '#8b5cf6', // Violet
+    '#f87171', // Light Red
     '#ec4899', // Pink
+    '#f472b6', // Light Pink
+    '#fb7185', // Rose
+    // Oranges & Yellows
+    '#f97316', // Orange
+    '#fb923c', // Light Orange
+    '#94561f', // Brown
+    '#fbbf24', // Amber
+    '#eab308', // Yellow
+    '#facc15', // Light Yellow
+    // Greens
+    '#22c55e', // Green
+    '#4ade80', // Light Green
+    '#84cc16', // Lime
+    '#14b8a6', // Teal
+    '#2dd4bf', // Light Teal
+    // Blues & Purples
+    '#3b82f6', // Blue
+    '#60a5fa', // Light Blue
+    '#06b6d4', // Cyan
+    '#818cf8', // Indigo
+    '#8b5cf6', // Violet
+    '#a78bfa', // Light Violet
+    '#d946ef', // Fuchsia
+    // Neutrals
     '#f8fafc', // White
     '#94a3b8', // Silver
+    '#64748b', // Slate
 ];
 
-// ─── LocalStorage helpers ─────────────────────────────────────────────────────
+let selectedColor = PLAYER_COLORS[Math.floor(Math.random() * PLAYER_COLORS.length)];
 
 function savePlayerLocal(username, color, password) {
     localStorage.setItem('minesweeper_player', JSON.stringify({ username, color, password }));
@@ -929,8 +950,6 @@ function updatePlayerHUD() {
 }
 
 // ─── Onboarding modal ─────────────────────────────────────────────────────────
-
-let selectedColor = PLAYER_COLORS[5]; // Default blue
 
 function buildColorPicker() {
     const container = document.getElementById('color-picker');
@@ -1139,23 +1158,6 @@ function setupOnboarding() {
     });
 
     // Switch account from profile panel
-    const copyBtn = document.getElementById('btn-copy-password');
-    if (copyBtn) {
-        copyBtn.addEventListener('click', () => {
-            const pwd = document.getElementById('profile-password')?.textContent ?? '';
-            if (!pwd) return;
-            navigator.clipboard.writeText(pwd).then(() => {
-                const orig = copyBtn.textContent;
-                copyBtn.textContent = 'Copied!';
-                copyBtn.classList.add('text-emerald-400');
-                setTimeout(() => {
-                    copyBtn.textContent = orig;
-                    copyBtn.classList.remove('text-emerald-400');
-                }, 1500);
-            });
-        });
-    }
-
     document.getElementById('btn-switch-account').addEventListener('click', () => {
         hideProfile();
         showOnboarding('return');
@@ -1170,25 +1172,6 @@ function setupOnboarding() {
     // Click outside profile panel closes it
     document.addEventListener('click', () => hideProfile());
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
-}
-
-// ─── Help modal ──────────────────────────────────────────────────────────────
-
-function setupHelp() {
-    const modal    = document.getElementById('help-modal');
-    const btnOpen  = document.getElementById('btn-help');
-    const btnClose = document.getElementById('btn-help-close');
-    if (!modal || !btnOpen) return;
-
-    const open  = () => modal.classList.remove('hidden');
-    const close = () => modal.classList.add('hidden');
-
-    btnOpen.addEventListener('click', open);
-    btnClose.addEventListener('click', close);
-    // Close on backdrop click
-    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
-    // Close on Escape
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 }
 
 // ─── Input ───────────────────────────────────────────────────────────────────
@@ -1463,7 +1446,6 @@ function setupMobile() {
 resize();
 setupEcho();
 setupOnboarding();
-setupHelp();
 setupMobile();
 loadMinimapSetting();
 loadState();
