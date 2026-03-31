@@ -31,6 +31,7 @@ const state = {
     myPlayerColor:  '#3b82f6',     // player's chosen colour
     cursors:        new Map(),     // playerId → {cx, cy, color, username, lastSeen}
     isSpectating:   false,         // true after the user chose "Just spectate"
+    isFlagMode:     false,         // true when taps flag instead of reveal (mobile toggle)
 };
 
 let cursorRefreshTimer = null;
@@ -1047,24 +1048,65 @@ canvas.addEventListener('wheel', (e) => {
     scheduleSaveViewport();
 }, { passive: false });
 
-// Touch – pinch-zoom + pan
+// ─── Touch input ─────────────────────────────────────────────────────────────
 let lastTouchDist = null;
+let longPressTimer = null;
+let wasMultiTouch  = false;         // true if ≥2 fingers were down this gesture
+const LONG_PRESS_MS = 500;
+
+function cancelLongPress() {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+}
+
+function setFlagMode(active) {
+    state.isFlagMode = active;
+    const btn = document.getElementById('btn-flag-mode');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(active));
+    if (active) {
+        btn.classList.add('border-red-400', 'bg-red-900/60');
+        btn.classList.remove('border-transparent', 'bg-slate-700/80');
+    } else {
+        btn.classList.remove('border-red-400', 'bg-red-900/60');
+        btn.classList.add('border-transparent', 'bg-slate-700/80');
+    }
+}
 
 canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) {
+    cancelLongPress();
+    if (e.touches.length >= 2) {
+        // Two or more fingers → pinch; cancel any single-finger tracking
+        wasMultiTouch = true;
         const [t1, t2] = e.touches;
         lastTouchDist  = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
         dragStart = panStart = null;
-    } else {
-        dragStart  = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        isDragging = false;
+    } else if (!wasMultiTouch) {
+        // Single finger, not transitioning down from a pinch
+        const t0 = e.touches[0];
+        dragStart  = { x: t0.clientX, y: t0.clientY };
         panStart   = { x: pan.x, y: pan.y };
         isDragging = false;
+        // Long-press → flag (only when not already in tap-to-flag mode)
+        if (!state.isFlagMode) {
+            const { x, y } = screenToCell(t0.clientX, t0.clientY);
+            if (cellInBounds(x, y)) {
+                longPressTimer = setTimeout(() => {
+                    longPressTimer = null;
+                    if (!isDragging) {
+                        apiFlag(x, y);
+                        if (navigator.vibrate) navigator.vibrate(50);
+                    }
+                }, LONG_PRESS_MS);
+            }
+        }
     }
 }, { passive: true });
 
 canvas.addEventListener('touchmove', (e) => {
     e.preventDefault();
-    if (e.touches.length === 2) {
+    if (e.touches.length >= 2) {
+        // Pinch-to-zoom + pan around the midpoint
         const [t1, t2] = e.touches;
         const dist  = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
         const midX  = (t1.clientX + t2.clientX) / 2;
@@ -1081,7 +1123,10 @@ canvas.addEventListener('touchmove', (e) => {
     } else if (e.touches.length === 1 && dragStart) {
         const dx = e.touches[0].clientX - dragStart.x;
         const dy = e.touches[0].clientY - dragStart.y;
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) isDragging = true;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            isDragging = true;
+            cancelLongPress();
+        }
         if (isDragging) {
             pan.x = panStart.x + dx;
             pan.y = panStart.y + dy;
@@ -1091,13 +1136,36 @@ canvas.addEventListener('touchmove', (e) => {
 }, { passive: false });
 
 canvas.addEventListener('touchend', (e) => {
-    if (e.changedTouches.length === 1 && !isDragging) {
-        const t         = e.changedTouches[0];
-        const { x, y }  = screenToCell(t.clientX, t.clientY);
-        if (cellInBounds(x, y)) apiReveal(x, y);
+    if (e.touches.length === 1) {
+        // One finger still down after a pinch — reset drag origin so panning continues smoothly
+        lastTouchDist = null;
+        isDragging    = false;
+        const t = e.touches[0];
+        dragStart = { x: t.clientX, y: t.clientY };
+        panStart  = { x: pan.x,     y: pan.y     };
+        return;
+    }
+
+    // All fingers lifted
+    cancelLongPress();
+
+    if (!isDragging && !wasMultiTouch) {
+        // Plain tap
+        const t        = e.changedTouches[0];
+        const { x, y } = screenToCell(t.clientX, t.clientY);
+        if (cellInBounds(x, y)) {
+            if (state.isFlagMode) {
+                apiFlag(x, y);
+                if (navigator.vibrate) navigator.vibrate(30);
+            } else {
+                apiReveal(x, y);
+            }
+        }
     } else {
         scheduleSaveViewport();
     }
+
+    wasMultiTouch = false;
     lastTouchDist = null;
     isDragging    = false;
     dragStart     = null;
@@ -1129,9 +1197,30 @@ function resize() {
 
 window.addEventListener('resize', resize);
 
+// ─── Mobile setup ────────────────────────────────────────────────────────────
+
+function setupMobile() {
+    const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    if (!isTouch) return;
+
+    // Show the flag-mode toggle button
+    const flagBtn = document.getElementById('btn-flag-mode');
+    if (flagBtn) {
+        flagBtn.classList.remove('hidden');
+        flagBtn.addEventListener('click', () => setFlagMode(!state.isFlagMode));
+    }
+
+    // Swap tip bar to touch-friendly copy
+    const tipBar = document.getElementById('tip-bar');
+    if (tipBar) {
+        tipBar.textContent = 'Tap: reveal · Long-press: flag · Drag: pan · Pinch: zoom';
+    }
+}
+
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
 resize();
 setupEcho();
 setupOnboarding();
+setupMobile();
 loadState();

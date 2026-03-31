@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>MinesweeperMMO</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -38,10 +38,19 @@
 
     {{-- Tip bar --}}
     <div class="fixed bottom-0 inset-x-0 flex justify-center pb-2 pointer-events-none z-10">
-        <span class="text-xs text-slate-500 bg-slate-900/60 px-3 py-1 rounded-full">
+        <span id="tip-bar" class="text-xs text-slate-500 bg-slate-900/60 px-3 py-1 rounded-full">
             Left-click: reveal &nbsp;·&nbsp; Right-click: flag &nbsp;·&nbsp; Drag: pan &nbsp;·&nbsp; Scroll: zoom
         </span>
     </div>
+
+    {{-- Flag mode toggle — shown on touch devices via JS --}}
+    <button id="btn-flag-mode"
+        class="hidden fixed bottom-10 right-4 z-10 w-12 h-12 rounded-full flex items-center justify-center text-2xl bg-slate-700/80 backdrop-blur border-2 border-transparent shadow-lg transition active:scale-95 select-none"
+        aria-label="Toggle flag mode"
+        aria-pressed="false"
+        title="Flag mode — tap cells to flag/unflag">
+        🚩
+    </button>
 
     {{-- Flag hover tooltip (sits just below the top navbar) --}}
     <div id="flag-tooltip"
