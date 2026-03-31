@@ -1174,6 +1174,23 @@ function setupOnboarding() {
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
 }
 
+// ─── Help modal ───────────────────────────────────────────────────────────────
+
+function setupHelp() {
+    const modal    = document.getElementById('help-modal');
+    const btnOpen  = document.getElementById('btn-help');
+    const btnClose = document.getElementById('btn-help-close');
+    if (!modal || !btnOpen) return;
+
+    const open  = () => modal.classList.remove('hidden');
+    const close = () => modal.classList.add('hidden');
+
+    btnOpen.addEventListener('click', open);
+    if (btnClose) btnClose.addEventListener('click', close);
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+}
+
 // ─── Input ───────────────────────────────────────────────────────────────────
 
 // Guard against synthetic mouse events that browsers fire after touchend.
@@ -1446,6 +1463,7 @@ function setupMobile() {
 resize();
 setupEcho();
 setupOnboarding();
+setupHelp();
 setupMobile();
 loadMinimapSetting();
 loadState();
