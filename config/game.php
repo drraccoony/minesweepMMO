@@ -27,4 +27,16 @@ return [
     'zoom_min' => (float) env('GAME_ZOOM_MIN', 0.5),
     'zoom_max' => (float) env('GAME_ZOOM_MAX', 6),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Chording enabled (default)
+    |--------------------------------------------------------------------------
+    |
+    | Whether chording is allowed at startup. Admins can toggle this live via
+    | the admin panel; that runtime value is stored in the cache and overrides
+    | this default. Set GAME_CHORDING_ENABLED=false in .env to disable at boot.
+    |
+    */
+    'chording_enabled' => (bool) env('GAME_CHORDING_ENABLED', true),
+
 ];

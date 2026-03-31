@@ -7,6 +7,7 @@ use App\Models\GameBoard;
 use App\Models\Player;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
@@ -29,7 +30,12 @@ class AdminController extends Controller
                 }
             }
         }
-        return view('admin', ['authed' => $authed, 'players' => $players, 'flagCounts' => $flagCounts]);
+        return view('admin', [
+            'authed'          => $authed,
+            'players'         => $players,
+            'flagCounts'      => $flagCounts,
+            'chordingEnabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+        ]);
     }
 
     public function login(Request $request): RedirectResponse
@@ -80,6 +86,19 @@ class AdminController extends Controller
 
         return redirect()->route('admin')->with('success',
             "New {$width}×{$height} game created with {$mineCount} mines.");
+    }
+
+    public function toggleChording(Request $request): RedirectResponse
+    {
+        if (!session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $current = Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true));
+        Cache::forever('minesweeper:chording_enabled', !$current);
+
+        $label = $current ? 'disabled' : 'enabled';
+        return redirect()->route('admin')->with('success', "Chording {$label}.");
     }
 
     public function resetPassword(Request $request): RedirectResponse

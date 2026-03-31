@@ -48,16 +48,17 @@ class GameController extends Controller
         }
 
         return response()->json([
-            'width'         => $board->width,
-            'height'        => $board->height,
-            'mine_count'    => $board->mine_count,
-            'status'        => $board->status,
-            'revealed'      => $board->revealed ?? [],
-            'flagged'       => $flaggedForClient,
-            'player_id'     => $player?->id,
-            'player'        => $player ? ['username' => $player->username, 'color' => $player->color] : null,
-            'timeout_until' => $player ? Cache::get("minesweeper:timeout:{$player->id}") : null,
-            'is_admin'     => (bool) session('admin_authed', false),
+            'width'             => $board->width,
+            'height'            => $board->height,
+            'mine_count'        => $board->mine_count,
+            'status'            => $board->status,
+            'revealed'          => $board->revealed ?? [],
+            'flagged'           => $flaggedForClient,
+            'player_id'         => $player?->id,
+            'player'            => $player ? ['username' => $player->username, 'color' => $player->color, 'score' => $player->score, 'lifetime_score' => $player->lifetime_score] : null,
+            'timeout_until'     => $player ? Cache::get("minesweeper:timeout:{$player->id}") : null,
+            'is_admin'          => (bool) session('admin_authed', false),
+            'chording_enabled'  => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
         ]);
     }
 
@@ -87,16 +88,18 @@ class GameController extends Controller
         if (!$player) {
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
+        $player->last_active_at = now();
+        $player->save();
 
         // ── DB transaction: board reads/writes only, no external I/O ─────────
-        ['result' => $result, 'events' => $events] = DB::transaction(function () use ($x, $y, $player) {
+        $txResult = DB::transaction(function () use ($x, $y, $player) {
             $board = GameBoard::lockForUpdate()->firstOrFail();
 
             if ($board->status === 'won') {
-                return ['result' => ['ok' => false, 'reason' => 'game_over'], 'events' => []];
+                return ['result' => ['ok' => false, 'reason' => 'game_over']];
             }
             if ($x < 0 || $x >= $board->width || $y < 0 || $y >= $board->height) {
-                return ['result' => ['ok' => false, 'reason' => 'out_of_bounds'], 'events' => []];
+                return ['result' => ['ok' => false, 'reason' => 'out_of_bounds']];
             }
 
             if ($board->status === 'new') {
@@ -113,7 +116,7 @@ class GameController extends Controller
             $idx     = $y * $board->width + $x;
 
             if (array_key_exists($idx, $revMap) || array_key_exists($idx, $flagSet)) {
-                return ['result' => ['ok' => false, 'reason' => 'already_done'], 'events' => []];
+                return ['result' => ['ok' => false, 'reason' => 'already_done']];
             }
 
             // Mine hit — flag the cell as a confirmed mine so others can't accidentally trigger it,
@@ -121,7 +124,7 @@ class GameController extends Controller
             if (array_key_exists($idx, $mineSet)) {
                 $board->flagged = array_merge($board->flagged ?? [], [[$idx, $player->id, time(), true]]);
                 $board->save();
-                return ['result' => ['__mine_hit' => true, 'idx' => $idx], 'events' => []];
+                return ['result' => ['__mine_hit' => true, 'idx' => $idx]];
             }
 
             // Safe BFS reveal
@@ -131,19 +134,17 @@ class GameController extends Controller
             }
             $board->save();
 
-            // Chunk into ≤500 cells per message (~5 KB << 10 KB Reverb limit)
+            // Return raw chunks so events can be built post-transaction with the updated score
             $chunks = array_chunk($newCells, 500);
-            $events = [];
-            foreach ($chunks as $i => $chunk) {
-                $isLast   = ($i === count($chunks) - 1);
-                $events[] = new CellsRevealed($chunk, $isLast ? $board->status : 'playing', $player->id, $player->color, $player->username, $x, $y);
-            }
 
             return [
                 'result' => ['ok' => true, 'status' => $board->status, 'cells' => $newCells],
-                'events' => $events,
+                'chunks' => $chunks,
+                'finalStatus' => $board->status,
             ];
         });
+
+        $result = $txResult['result'];
         // ─────────────────────────────────────────────────────────────────────
 
         // Mine hit: write timeout to cache and broadcast outside the transaction
@@ -155,10 +156,28 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until]);
         }
 
-        foreach ($events as $event) {
-            broadcast($event);
+        // Return early for any other non-ok result (already_done, game_over, etc.)
+        if (!($result['ok'] ?? false)) {
+            return response()->json($result);
         }
 
+        // Increment scores and broadcast with the updated score on the final chunk
+        $newScore = null;
+        $chunks = $txResult['chunks'];
+        $cellCount = count($result['cells'] ?? []);
+        if ($cellCount > 0) {
+            $player->increment('score', $cellCount);
+            $player->increment('lifetime_score', $cellCount);
+            $player->refresh();
+            $newScore = $player->score;
+        }
+
+        foreach ($chunks as $i => $chunk) {
+            $isLast = ($i === count($chunks) - 1);
+            broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null));
+        }
+
+        $result['newScore'] = $newScore;
         return response()->json($result);
     }
 
@@ -189,6 +208,8 @@ class GameController extends Controller
         if (!$player) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
+        $player->last_active_at = now();
+        $player->save();
 
         ['result' => $result, 'event' => $event] = DB::transaction(function () use ($x, $y, $playerId, $player) {
             $board = GameBoard::lockForUpdate()->firstOrFail();
@@ -262,6 +283,157 @@ class GameController extends Controller
     }
 
     /**
+     * Chord a revealed numbered cell.
+     *
+     * If the number of adjacent flags equals the cell's mine count, all
+     * unflagged unrevealed neighbours are revealed (via BFS flood as usual).
+     * Hitting a mine during a chord gives the player the same 3-minute timeout.
+     */
+    public function chord(Request $request, int $x, int $y): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (!$playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session']);
+        }
+
+        if (!Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true))) {
+            return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
+        }
+
+        $timeoutUntil = Cache::get("minesweeper:timeout:{$playerId}");
+        if ($timeoutUntil && $timeoutUntil > time()) {
+            return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
+        }
+
+        $player = Player::find($playerId);
+        if (!$player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player']);
+        }
+        $player->last_active_at = now();
+        $player->save();
+
+        $txResult = DB::transaction(function () use ($x, $y, $player) {
+            $board = GameBoard::lockForUpdate()->firstOrFail();
+
+            if ($board->status !== 'playing') {
+                return ['result' => ['ok' => false, 'reason' => 'game_not_active']];
+            }
+            if ($x < 0 || $x >= $board->width || $y < 0 || $y >= $board->height) {
+                return ['result' => ['ok' => false, 'reason' => 'out_of_bounds']];
+            }
+
+            $idx = $y * $board->width + $x;
+
+            // Build revealed map
+            $revMap = [];
+            foreach ($board->revealed ?? [] as [$i, $c]) {
+                $revMap[$i] = $c;
+            }
+
+            // Target must be a revealed, numbered (non-zero) cell
+            if (!isset($revMap[$idx]) || $revMap[$idx] === 0) {
+                return ['result' => ['ok' => false, 'reason' => 'not_a_number']];
+            }
+
+            $cellCount = $revMap[$idx];
+            $flagSet   = $board->flaggedIdxSet();
+            $mineSet   = array_flip($board->mines ?? []);
+
+            // Collect the 8 neighbours
+            $neighbours = [];
+            for ($dy = -1; $dy <= 1; $dy++) {
+                for ($dx = -1; $dx <= 1; $dx++) {
+                    if ($dx === 0 && $dy === 0) continue;
+                    $nx = $x + $dx;
+                    $ny = $y + $dy;
+                    if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
+                        $neighbours[] = [$nx, $ny];
+                    }
+                }
+            }
+
+            // Adjacent flag count must exactly equal the cell number
+            $adjFlagCount = 0;
+            foreach ($neighbours as [$nx, $ny]) {
+                if (isset($flagSet[$ny * $board->width + $nx])) $adjFlagCount++;
+            }
+            if ($adjFlagCount !== $cellCount) {
+                return ['result' => ['ok' => false, 'reason' => 'flag_count_mismatch']];
+            }
+
+            // Reveal every unflagged, unrevealed neighbour (stopping immediately on a mine)
+            $allNewCells = [];
+            foreach ($neighbours as [$nx, $ny]) {
+                $nIdx = $ny * $board->width + $nx;
+                if (isset($flagSet[$nIdx]) || isset($revMap[$nIdx])) continue;
+
+                if (isset($mineSet[$nIdx])) {
+                    $board->flagged = array_merge($board->flagged ?? [], [[$nIdx, $player->id, time(), true]]);
+                    $board->save();
+                    return ['result' => ['__mine_hit' => true, 'idx' => $nIdx]];
+                }
+
+                $newCells = $board->floodReveal($nx, $ny);
+                foreach ($newCells as [$ci, $cc]) {
+                    $revMap[$ci]      = $cc;   // keep local map current for subsequent iterations
+                    $allNewCells[$ci] = [$ci, $cc];
+                }
+            }
+
+            if (empty($allNewCells)) {
+                return ['result' => ['ok' => true, 'status' => $board->status, 'cells' => []], 'chunks' => [], 'finalStatus' => $board->status];
+            }
+
+            $allNewCells = array_values($allNewCells);
+
+            if ($board->isWon()) {
+                $board->status = 'won';
+            }
+            $board->save();
+
+            $chunks = array_chunk($allNewCells, 500);
+
+            return [
+                'result' => ['ok' => true, 'status' => $board->status, 'cells' => $allNewCells],
+                'chunks' => $chunks,
+                'finalStatus' => $board->status,
+            ];
+        });
+
+        $result = $txResult['result'];
+
+        if ($result['__mine_hit'] ?? false) {
+            $until = time() + 180;
+            Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
+            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true));
+            broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx']]);
+        }
+
+        if (!($result['ok'] ?? false)) {
+            return response()->json($result);
+        }
+
+        $newScore = null;
+        $chunks = $txResult['chunks'];
+        $cellCount = count($result['cells'] ?? []);
+        if ($cellCount > 0) {
+            $player->increment('score', $cellCount);
+            $player->increment('lifetime_score', $cellCount);
+            $player->refresh();
+            $newScore = $player->score;
+        }
+
+        foreach ($chunks as $i => $chunk) {
+            $isLast = ($i === count($chunks) - 1);
+            broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null));
+        }
+
+        $result['newScore'] = $newScore;
+        return response()->json($result);
+    }
+
+    /**
      * Reset the board and start a new game.
      */
     public function reset(): JsonResponse
@@ -271,6 +443,7 @@ class GameController extends Controller
         DB::transaction(function () use (&$board) {
             GameBoard::query()->delete();
             $board = GameBoard::createFresh();
+            Player::query()->update(['score' => 0]);
         });
 
         broadcast(new GameReset($board->width, $board->height, $board->mine_count));

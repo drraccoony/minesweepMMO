@@ -34,6 +34,9 @@ const state = {
     isFlagMode:     false,         // true when taps flag instead of reveal (mobile toggle)
     detonatedFlags: new Set(),     // idx of cells that are permanently flagged mine hits
     isAdmin:        false,         // true when an admin session cookie is present
+    chordingEnabled: true,         // toggled by admin; prevents/allows chording
+    myScore:        0,             // score for the current game
+    myLifetimeScore: 0,            // cumulative score across all games
 };
 
 let cursorRefreshTimer = null;
@@ -67,6 +70,11 @@ let isDragging  = false;
 let dragStart   = null;
 let panStart    = null;
 let hoverIdx    = null;
+
+// Chord button tracking
+let leftDown    = false;   // left mouse button is currently held
+let rightDown   = false;   // right mouse button is currently held
+let pendingChord = false;  // a chord was already dispatched; skip sibling-button action
 
 // ─── Colours ─────────────────────────────────────────────────────────────────
 
@@ -225,6 +233,15 @@ function drawCell(cx, cy, cellPx, now) {
     if (idx === hoverIdx && !isRevealed && !isDet && !isDetonatedFlag) {
         ctx.fillStyle = 'rgba(255,255,255,0.13)';
         ctx.fillRect(sx, sy, cellPx, cellPx);
+    }
+
+    // Chord-ready highlight: revealed numbered cell where adjacent flags == number
+    if (isRevealed && idx === hoverIdx && state.chordingEnabled) {
+        const count = state.revealed.get(idx);
+        if (count > 0 && adjacentFlagCount(cx, cy) === count) {
+            ctx.fillStyle = 'rgba(52,211,153,0.18)';
+            ctx.fillRect(sx, sy, cellPx, cellPx);
+        }
     }
 
     ctx.strokeStyle = isRevealed ? C.revBorder : C.unrevBorder;
@@ -474,6 +491,13 @@ async function apiReveal(x, y) {
         if (data.reason === 'mine' || data.reason === 'timeout') {
             applyTimeout(data.until);
         }
+        if (data.reason === 'mine') {
+            // Immediately mark the cell as a detonated mine without waiting for WebSocket
+            state.flagged.set(idx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '' });
+            state.detonatedFlags.add(idx);
+            addDetonation(idx);
+            render();
+        }
         return;
     }
     applyReveal(data);
@@ -495,6 +519,55 @@ async function apiFlag(x, y) {
     updateHUD();
 }
 
+function adjacentFlagCount(x, y) {
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < state.width && ny >= 0 && ny < state.height) {
+                if (state.flagged.has(ny * state.width + nx)) count++;
+            }
+        }
+    }
+    return count;
+}
+
+async function apiChord(x, y) {
+    if (!state.myPlayerId) return;
+    if (state.status !== 'playing') return;
+    if (isTimedOut()) return;
+    const idx = y * state.width + x;
+    if (!state.revealed.has(idx)) return;
+    if (state.revealed.get(idx) === 0) return;
+
+    if (!state.chordingEnabled) {
+        showToast('⚠️ Chording is currently disabled');
+        return;
+    }
+
+    const data = await apiPost(`/game/chord/${x}/${y}`);
+    if (!data.ok) {
+        if (data.reason === 'mine' || data.reason === 'timeout') {
+            applyTimeout(data.until);
+        }
+        if (data.reason === 'mine' && data.mineIdx != null) {
+            // Immediately mark the mine cell without waiting for WebSocket
+            state.flagged.set(data.mineIdx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '' });
+            state.detonatedFlags.add(data.mineIdx);
+            addDetonation(data.mineIdx);
+            render();
+        }
+        if (data.reason === 'chording_disabled') {
+            showToast('⚠️ Chording is currently disabled');
+            state.chordingEnabled = false;
+        }
+        // flag_count_mismatch / not_a_number → silent no-op (user clicked wrong cell)
+        return;
+    }
+    applyReveal(data);
+}
+
 // ─── State mutation ───────────────────────────────────────────────────────────
 
 function applyReveal(data) {
@@ -507,6 +580,10 @@ function applyReveal(data) {
     state.status = data.status ?? state.status;
     if (data.status === 'won') {
         showWinBanner();
+    }
+    if (data.newScore != null) {
+        state.myScore = data.newScore;
+        updatePlayerHUD();
     }
     render();
     updateHUD();
@@ -543,6 +620,7 @@ function clearLocalState() {
     state.cursors.clear();
     state.myTimeoutUntil = null;
     state.status = 'new';
+    state.myScore = 0;
     hideTimeoutOverlay();
 }
 
@@ -557,6 +635,9 @@ async function loadState() {
     state.status        = data.status;
     state.myPlayerId    = data.player_id ?? null;
     state.isAdmin       = data.is_admin   ?? false;
+    state.chordingEnabled = data.chording_enabled ?? true;
+    state.myScore        = data.player?.score          ?? 0;
+    state.myLifetimeScore = data.player?.lifetime_score ?? 0;
 
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
@@ -628,6 +709,11 @@ function setupEcho() {
             if (e.playerId && e.playerId !== state.myPlayerId) {
                 recordCursor(e.playerId, e.ox, e.oy, e.color, e.username);
             }
+            // Update score if the server sent it for this player via WebSocket
+            if (e.playerId === state.myPlayerId && e.newScore != null) {
+                state.myScore = e.newScore;
+                updatePlayerHUD();
+            }
             render();
             updateHUD();
         })
@@ -674,6 +760,8 @@ function setupEcho() {
             hideWinBanner();
             render();
             updateHUD();
+            // Score is reset to 0 on new game; update HUD if player is registered
+            if (state.myPlayerId) updatePlayerHUD();
         });
 }
 
@@ -947,6 +1035,13 @@ function updatePlayerHUD() {
     btn.style.background = color;
     btn.style.color      = isLightColor(color) ? '#0f172a' : '#ffffff';
     btn.classList.remove('hidden');
+
+    const scoreEl = document.getElementById('hud-score');
+    if (scoreEl) {
+        scoreEl.textContent = `${state.myScore.toLocaleString()} pts`;
+        scoreEl.title = `Lifetime: ${state.myLifetimeScore.toLocaleString()} pts`;
+        scoreEl.classList.remove('hidden');
+    }
 }
 
 // ─── Onboarding modal ─────────────────────────────────────────────────────────
@@ -1199,6 +1294,12 @@ function wasRecentTouch() { return Date.now() - lastTouchTime < 500; }
 
 canvas.addEventListener('mousedown', (e) => {
     if (wasRecentTouch()) return;
+    if (e.button === 1) {
+        e.preventDefault(); // Prevent middle-click autoscroll cursor
+        return;             // Don't start drag tracking for middle click
+    }
+    if (e.button === 0) { leftDown = true;  pendingChord = false; }
+    if (e.button === 2) { rightDown = true; pendingChord = false; }
     dragStart  = { x: e.clientX, y: e.clientY };
     panStart   = { x: pan.x,    y: pan.y    };
     isDragging = false;
@@ -1244,7 +1345,10 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 canvas.addEventListener('mouseleave', () => {
-    hoverIdx = null;
+    hoverIdx     = null;
+    leftDown     = false;
+    rightDown    = false;
+    pendingChord = false;
     render();
     hideFlagTooltip();
 });
@@ -1262,12 +1366,45 @@ function hideFlagTooltip() {
 
 canvas.addEventListener('mouseup', (e) => {
     if (wasRecentTouch()) return;
+
+    // ── Middle click → chord ──────────────────────────────────────────────
+    if (e.button === 1) {
+        if (!isDragging) {
+            const { x, y } = screenToCell(e.clientX, e.clientY);
+            if (cellInBounds(x, y)) apiChord(x, y);
+        }
+        isDragging = false;
+        dragStart  = null;
+        panStart   = null;
+        return;
+    }
+
+    // ── Right button released — action already handled in contextmenu ─────
+    if (e.button === 2) {
+        rightDown  = false;
+        isDragging = false;
+        dragStart  = null;
+        panStart   = null;
+        return;
+    }
+
+    // ── Left button released ──────────────────────────────────────────────
     if (!isDragging) {
         const { x, y } = screenToCell(e.clientX, e.clientY);
-        if (cellInBounds(x, y) && e.button === 0) apiReveal(x, y);
+        if (cellInBounds(x, y)) {
+            if (rightDown && !pendingChord) {
+                // Left released while right is still held → chord
+                apiChord(x, y);
+                pendingChord = true;
+            } else if (!pendingChord) {
+                apiReveal(x, y);
+            }
+        }
     } else {
         scheduleSaveViewport();
     }
+    leftDown   = false;
+    pendingChord = false;
     isDragging = false;
     dragStart  = null;
     panStart   = null;
@@ -1278,8 +1415,17 @@ canvas.addEventListener('contextmenu', (e) => {
     if (wasRecentTouch()) return;
     if (!isDragging) {
         const { x, y } = screenToCell(e.clientX, e.clientY);
-        if (cellInBounds(x, y)) apiFlag(x, y);
+        if (cellInBounds(x, y)) {
+            if (leftDown && !pendingChord) {
+                // Right clicked while left is held → chord
+                apiChord(x, y);
+                pendingChord = true;
+            } else if (!pendingChord) {
+                apiFlag(x, y);
+            }
+        }
     }
+    // rightDown reset happens in the button-2 mouseup branch
 });
 
 canvas.addEventListener('wheel', (e) => {

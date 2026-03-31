@@ -32,7 +32,8 @@ class PlayerController extends Controller
     {
         $request->validate([
             'username' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[a-zA-Z0-9_\- ]+$/'],
-            'color'    => ['required', 'string', 'in:' . implode(',', self::ALLOWED_COLORS)],
+            'color'    => ['required', 'string'],
+            // 'color'    => ['required', 'string', 'in:' . implode(',', self::ALLOWED_COLORS)],
         ]);
 
         // Case-insensitive uniqueness check

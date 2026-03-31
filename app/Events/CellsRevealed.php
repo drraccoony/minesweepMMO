@@ -18,6 +18,7 @@ class CellsRevealed implements ShouldBroadcastNow
      * @param  string $username  Player's username
      * @param  int    $ox        Origin cell X (clicked cell)
      * @param  int    $oy        Origin cell Y (clicked cell)
+     * @param  int|null $newScore  Acting player's updated score (null for non-final chunks)
      */
     public function __construct(
         public readonly array  $cells,
@@ -27,6 +28,7 @@ class CellsRevealed implements ShouldBroadcastNow
         public readonly string $username,
         public readonly int    $ox,
         public readonly int    $oy,
+        public readonly ?int   $newScore = null,
     ) {}
 
     public function broadcastOn(): Channel

@@ -109,6 +109,33 @@
             </form>
         </div>
 
+        {{-- Chording toggle --}}
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
+            <h2 class="text-lg font-semibold mb-1">Game Settings</h2>
+            <p class="text-slate-400 text-sm mb-4">Live toggles that take effect immediately for all players.</p>
+
+            <div class="flex items-center justify-between gap-4">
+                <div>
+                    <p class="font-medium text-slate-100">Chording</p>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Allow players to chord — left+right click (or middle click) a revealed
+                        number to open all unflagged neighbours when the correct number of flags
+                        is placed. Dangerous if flags are misplaced.
+                    </p>
+                </div>
+                <form method="POST" action="{{ route('admin.toggle-chording') }}" class="shrink-0">
+                    @csrf
+                    <button type="submit"
+                            class="px-4 py-1.5 rounded-lg text-sm font-semibold transition
+                                   {{ $chordingEnabled
+                                       ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                                       : 'bg-slate-600 hover:bg-slate-500 text-slate-200' }}">
+                        {{ $chordingEnabled ? 'Enabled' : 'Disabled' }}
+                    </button>
+                </form>
+            </div>
+        </div>
+
         {{-- Players list --}}
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
             <h2 class="text-lg font-semibold mb-4">Players
@@ -118,26 +145,32 @@
                 <p class="text-slate-500 text-sm">No players yet.</p>
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
+                    <table class="w-full min-w-max text-sm">
                         <thead>
                             <tr class="text-left text-slate-400 border-b border-slate-700">
-                                <th class="pb-2 pr-3">Color</th>
-                                <th class="pb-2 pr-3">Username</th>
+                                <th class="pb-2 pr-3"></th>
+                                <th class="pb-2 pr-3 w-32">Username</th>
+                                <th class="pb-2 pr-3 text-right">Score</th>
                                 <th class="pb-2 pr-3 text-right">Flags</th>
-                                <th class="pb-2 pr-3">Joined</th>
                                 <th class="pb-2"></th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-700/60">
                             @foreach ($players as $player)
-                                <tr class="hover:bg-slate-700/30">
+                                <tr class="group hover:bg-slate-700/30">
                                     <td class="py-2 pr-3">
                                         <span class="inline-block w-4 h-4 rounded-full border border-slate-600"
                                               style="background:{{ $player->color }}"></span>
                                     </td>
-                                    <td class="py-2 pr-3 font-medium text-slate-100">{{ $player->username }}</td>
+                                    <td class="py-2 pr-3 max-w-32">
+                                        <div class="font-medium text-slate-100 truncate" title="{{ $player->username }}">{{ $player->username }}</div>
+                                        <div class="text-xs text-slate-500 mt-0.5">joined {{ $player->created_at->diffForHumans() }}</div>
+                                        @if ($player->last_active_at)
+                                        <div class="text-xs text-slate-500/70">active {{ $player->last_active_at->diffForHumans() }}</div>
+                                        @endif
+                                    </td>
+                                    <td class="py-2 pr-3 text-right tabular-nums text-emerald-400 font-mono">{{ number_format($player->score) }}</td>
                                     <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ $flagCounts[$player->id] ?? 0 }}</td>
-                                    <td class="py-2 pr-3 text-slate-400">{{ $player->created_at->diffForHumans() }}</td>
                                     <td class="py-2">
                                         <form method="POST" action="{{ route('admin.reset-password') }}"
                                               onsubmit="return confirm('Reset password for {{ addslashes($player->username) }}?')">

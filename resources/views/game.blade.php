@@ -49,6 +49,11 @@
                 title="How to play">
                 ?
             </button>
+            {{-- Score display — hidden until player is registered --}}
+            <span id="hud-score"
+                class="hidden text-xs font-mono text-emerald-400 shrink-0 tabular-nums"
+                title="Lifetime score">
+            </span>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
                 class="hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
@@ -308,6 +313,9 @@
                             <span class="text-slate-300"><strong class="text-white">Right-click</strong> — place / remove a flag</span>
                         </div>
                         <div class="px-4 py-2.5">
+                            <span class="text-slate-300"><strong class="text-white">Left + Right click</strong> or <strong class="text-white">Middle click</strong> — chord a numbered cell (see below)</span>
+                        </div>
+                        <div class="px-4 py-2.5">
                             <span class="text-slate-300"><strong class="text-white">Click &amp; drag</strong> — pan the board</span>
                         </div>
                         <div class="px-4 py-2.5">
@@ -319,6 +327,37 @@
                         <div class="px-4 py-2.5">
                             <span class="text-slate-300"><strong class="text-white">Click or drag</strong> the mini-map to pan. The white box is your view</span>
                         </div>
+                    </div>
+                </div>
+
+                {{-- Chording --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Chording</p>
+                    <p class="text-slate-300 leading-relaxed mb-3">
+                        Chording lets you quickly open all remaining neighbours of a numbered cell when
+                        you've placed the <strong class="text-white">exact correct number of flags</strong> around it.
+                    </p>
+                    <div class="bg-slate-900 rounded-xl overflow-hidden divide-y divide-slate-700/60 mb-3">
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center shrink-0 mt-0.5">1.</span>
+                            <span class="text-slate-300">Place flags on all the mines around a number until the flag count matches it. The cell glows <strong class="text-white">teal</strong> when it's chord-ready.</span>
+                        </div>
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center shrink-0 mt-0.5">2.</span>
+                            <span class="text-slate-300">Hold <strong class="text-white">left</strong> and click <strong class="text-white">right</strong> (or vice versa), or use <strong class="text-white">middle click</strong> on the number.</span>
+                        </div>
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center shrink-0 mt-0.5">3.</span>
+                            <span class="text-slate-300">All unflagged neighbours open at once — cascading if any are blank.</span>
+                        </div>
+                    </div>
+                    <div class="bg-red-950/60 border border-red-800 rounded-xl px-4 py-3 flex items-start gap-3">
+                        <span class="text-base shrink-0 mt-0.5">⚠️</span>
+                        <span class="text-red-300 text-xs leading-relaxed">
+                            <strong class="text-red-200">Chording is dangerous.</strong>
+                            If any of your flags are wrong, chording will open a mine and trigger your 3-minute timeout.
+                            Always double-check your flags before chording.
+                        </span>
                     </div>
                 </div>
 
