@@ -193,6 +193,10 @@ class GameController extends Controller
             }
 
             if ($existingKey !== null) {
+                // Only the flag owner may remove their own flag
+                if ($flaggedPairs[$existingKey][1] !== $playerId) {
+                    return ['result' => ['ok' => false, 'reason' => 'not_owner'], 'event' => null];
+                }
                 array_splice($flaggedPairs, $existingKey, 1);
                 $isFlagged = false;
             } else {

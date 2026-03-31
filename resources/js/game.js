@@ -67,6 +67,22 @@ const C = {
     ],
 };
 
+// ─── Mini-map ─────────────────────────────────────────────────────────────────
+
+const MM_W      = 200;   // px
+const MM_H      = 112;   // px
+const MM_CELLS_W = 150;  // cells shown across
+const MM_CELLS_H = 86;   // cells shown vertically (2px per cell)
+
+let mmCanvas = null;
+let mmCtx    = null;
+let mmImgBuf = null;  // reused ImageData each frame
+
+function hexToRgb(hex) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function screenToCell(sx, sy) {
@@ -122,6 +138,7 @@ function render() {
                 ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
             }
         }
+        renderMinimap();
         return;
     }
 
@@ -130,6 +147,7 @@ function render() {
             drawCell(cx, cy, cellPx, now);
         }
     }
+    renderMinimap();
 }
 
 function drawCell(cx, cy, cellPx, now) {
@@ -178,6 +196,94 @@ function drawCell(cx, cy, cellPx, now) {
             ctx.fillText(count, cx2, cy2);
         }
     }
+}
+
+// ─── Mini-map rendering ───────────────────────────────────────────────────────
+
+function initMinimap() {
+    mmCanvas = document.getElementById('minimap');
+    if (!mmCanvas) return;
+    mmCtx = mmCanvas.getContext('2d');
+    mmCanvas.width  = MM_W;
+    mmCanvas.height = MM_H;
+    mmImgBuf = mmCtx.createImageData(MM_W, MM_H);
+}
+
+function renderMinimap() {
+    if (!mmCanvas || !mmImgBuf) return;
+
+    // Viewport centre in cell space
+    const cellPx   = CELL * zoom;
+    const centreCX = (-pan.x + canvas.width  / 2) / cellPx;
+    const centreCY = (-pan.y + canvas.height / 2) / cellPx;
+
+    // Board corner that maps to pixel (0,0) of the minimap
+    const startCX = centreCX - MM_CELLS_W / 2;
+    const startCY = centreCY - MM_CELLS_H / 2;
+
+    const pxPerCellX = MM_W / MM_CELLS_W;  // 2
+    const pxPerCellY = MM_H / MM_CELLS_H;  // 2
+
+    const [bgR,  bgG,  bgB]  = hexToRgb(C.bg);
+    const [urR,  urG,  urB]  = hexToRgb(C.unrevealed);
+    const [rvR,  rvG,  rvB]  = hexToRgb(C.revealed);
+
+    // Pre-convert flagged colours to avoid hex parsing inside the hot loop
+    const flagRgb = new Map();
+    for (const [idx, { color }] of state.flagged) flagRgb.set(idx, hexToRgb(color));
+
+    const d = mmImgBuf.data;
+    for (let py = 0; py < MM_H; py++) {
+        const cellY = Math.floor(startCY + py / pxPerCellY);
+        for (let px = 0; px < MM_W; px++) {
+            const cellX = Math.floor(startCX + px / pxPerCellX);
+            const i = (py * MM_W + px) * 4;
+            let r, g, b;
+            if (cellX < 0 || cellX >= state.width || cellY < 0 || cellY >= state.height) {
+                r = bgR; g = bgG; b = bgB;
+            } else {
+                const idx = cellY * state.width + cellX;
+                if (state.detonations.has(idx)) {
+                    r = 239; g = 68; b = 68;
+                } else if (flagRgb.has(idx)) {
+                    [r, g, b] = flagRgb.get(idx);
+                } else if (state.revealed.has(idx)) {
+                    r = rvR; g = rvG; b = rvB;
+                } else {
+                    r = urR; g = urG; b = urB;
+                }
+            }
+            d[i] = r; d[i+1] = g; d[i+2] = b; d[i+3] = 255;
+        }
+    }
+    mmCtx.putImageData(mmImgBuf, 0, 0);
+
+    // Viewport rectangle — always centred on the minimap
+    const vwPx = (canvas.width  / cellPx) * pxPerCellX;
+    const vhPx = (canvas.height / cellPx) * pxPerCellY;
+    const rx   = (MM_W - vwPx) / 2;
+    const ry   = (MM_H - vhPx) / 2;
+    mmCtx.fillStyle   = 'rgba(255,255,255,0.07)';
+    mmCtx.fillRect(rx, ry, vwPx, vhPx);
+    mmCtx.strokeStyle = 'rgba(255,255,255,0.75)';
+    mmCtx.lineWidth   = 1;
+    mmCtx.strokeRect(rx + 0.5, ry + 0.5, vwPx - 1, vhPx - 1);
+
+    // Update coordinate display
+    const coordX = document.getElementById('mm-coord-x');
+    const coordY = document.getElementById('mm-coord-y');
+    if (coordX) coordX.textContent = Math.round(centreCX);
+    if (coordY) coordY.textContent = Math.round(centreCY);
+}
+
+function gotoCell(cx, cy) {
+    cx = Math.max(0, Math.min(state.width  - 1, cx));
+    cy = Math.max(0, Math.min(state.height - 1, cy));
+    const cellPx = CELL * zoom;
+    pan.x = canvas.width  / 2 - cx * cellPx;
+    pan.y = canvas.height / 2 - cy * cellPx;
+    render();
+    scheduleSaveViewport();
 }
 
 // ─── API helpers ─────────────────────────────────────────────────────────────
@@ -310,9 +416,12 @@ async function loadState() {
         showTimeoutOverlay(data.timeout_until);
     }
 
-    zoom  = Math.max(zoom, getMinZoom());
-    pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
-    pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
+    if (!restoreViewport()) {
+        zoom  = Math.max(zoom, getMinZoom());
+        pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
+        pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
+    }
+    initMinimap();
 
     if (data.status === 'won') {
         showOverlay('🎉 Board Cleared!', 'All mines have been identified!', true);
@@ -371,9 +480,14 @@ function setupEcho() {
         })
         .listen('.game.reset', (e) => {
             clearLocalState();
+            localStorage.removeItem(VP_KEY);
             state.width     = e.width     ?? state.width;
             state.height    = e.height    ?? state.height;
             state.mineCount = e.mineCount ?? state.mineCount;
+            zoom  = Math.max(getMinZoom(), zoom);
+            pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
+            pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
+            initMinimap();
             hideOverlay();
             render();
             updateHUD();
@@ -465,6 +579,41 @@ const PLAYER_COLORS = [
 
 function savePlayerLocal(username, color, password) {
     localStorage.setItem('minesweeper_player', JSON.stringify({ username, color, password }));
+}
+
+// ─── Viewport persistence ────────────────────────────────────────────────────
+
+const VP_KEY = 'minesweeper_viewport';
+let vpSaveTimer = null;
+
+function saveViewport() {
+    try {
+        localStorage.setItem(VP_KEY, JSON.stringify({
+            px: pan.x, py: pan.y, zoom,
+            bw: state.width, bh: state.height,
+        }));
+    } catch {}
+}
+
+function scheduleSaveViewport() {
+    clearTimeout(vpSaveTimer);
+    vpSaveTimer = setTimeout(saveViewport, 400);
+}
+
+/** Restores pan/zoom from localStorage. Returns false if nothing saved or board size changed. */
+function restoreViewport() {
+    try {
+        const raw = localStorage.getItem(VP_KEY);
+        if (!raw) return false;
+        const v = JSON.parse(raw);
+        if (v.bw !== state.width || v.bh !== state.height) return false;
+        zoom  = Math.min(10, Math.max(getMinZoom(), v.zoom));
+        pan.x = v.px;
+        pan.y = v.py;
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 function loadPlayerLocal() {
@@ -757,6 +906,8 @@ canvas.addEventListener('mouseup', (e) => {
     if (!isDragging) {
         const { x, y } = screenToCell(e.clientX, e.clientY);
         if (cellInBounds(x, y) && e.button === 0) apiReveal(x, y);
+    } else {
+        scheduleSaveViewport();
     }
     isDragging = false;
     dragStart  = null;
@@ -779,6 +930,7 @@ canvas.addEventListener('wheel', (e) => {
     pan.y = e.clientY - (e.clientY - pan.y) * (newZoom / zoom);
     zoom  = newZoom;
     render();
+    scheduleSaveViewport();
 }, { passive: false });
 
 // Touch – pinch-zoom + pan
@@ -829,6 +981,8 @@ canvas.addEventListener('touchend', (e) => {
         const t         = e.changedTouches[0];
         const { x, y }  = screenToCell(t.clientX, t.clientY);
         if (cellInBounds(x, y)) apiReveal(x, y);
+    } else {
+        scheduleSaveViewport();
     }
     lastTouchDist = null;
     isDragging    = false;
@@ -840,6 +994,11 @@ canvas.addEventListener('touchend', (e) => {
 
 document.getElementById('hud-reset').addEventListener('click', apiReset);
 
+    document.getElementById('mm-goto-form')?.addEventListener('submit', () => {
+        const cx = parseInt(document.getElementById('mm-goto-x').value, 10);
+        const cy = parseInt(document.getElementById('mm-goto-y').value, 10);
+        if (!isNaN(cx) && !isNaN(cy)) gotoCell(cx, cy);
+    });
 document.getElementById('overlay-reset').addEventListener('click', () => {
     hideOverlay();
     apiReset();

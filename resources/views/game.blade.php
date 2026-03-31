@@ -41,13 +41,52 @@
 
     {{-- Flag hover tooltip (sits just below the top navbar) --}}
     <div id="flag-tooltip"
-         class="hidden fixed top-15 inset-x-0 flex justify-center pt-2 pointer-events-none z-10">
+         class="hidden fixed bottom-15 inset-x-0 flex justify-center pt-2 pointer-events-none z-10">
         <span class="text-xs text-white bg-slate-900/90 px-3 py-1 rounded-md flex items-center gap-2">
             <span id="flag-tooltip-dot" class="inline-block w-2.5 h-2.5 rounded-full shrink-0"></span>
             🚩 Flagged by <strong id="flag-tooltip-name" class="font-semibold ml-0.5"></strong>
         </span>
     </div>
 
+    {{-- Mini-map --}}
+    <canvas id="minimap"
+            class="fixed right-4 z-10 rounded border border-slate-700 cursor-default shadow-sm"
+            style="top: 48px; image-rendering: pixelated; opacity: 0.7; transition: opacity 0.2s;"
+            onmouseenter="this.style.opacity='1'"
+            onmouseleave="this.style.opacity='0.7'"
+            title="Mini-map"></canvas>
+    {{-- Mini-map coordinate HUD --}}
+    <div id="minimap-hud"
+         class="fixed right-4 z-10 font-mono text-xs text-slate-300"
+         style="top: 168px; width: 200px;">
+        {{-- Current centre coordinates --}}
+        <div class="bg-slate-900/85 border border-slate-700 rounded px-2 py-1 flex items-center justify-between">
+            <span class="text-slate-500 mr-1">📍</span>
+            <span class="text-slate-400">X</span>
+            <span id="mm-coord-x" class="text-emerald-400 w-12 text-right">—</span>
+            <span class="text-slate-400 ml-2">Y</span>
+            <span id="mm-coord-y" class="text-emerald-400 w-12 text-right">—</span>
+        </div>
+        {{-- Jump to coordinates --}}
+        <form id="mm-goto-form"
+              class="mt-1 bg-slate-900/85 border border-slate-700 rounded px-2 py-1 flex items-center gap-1"
+              onsubmit="return false;">
+            <span class="text-slate-500 shrink-0">→</span>
+            <input id="mm-goto-x" type="number" placeholder="X"
+                   class="w-16 bg-slate-800 border border-slate-600 rounded px-1 py-0.5 text-white text-xs
+                          focus:outline-none focus:border-emerald-500"
+                   min="0">
+            <input id="mm-goto-y" type="number" placeholder="Y"
+                   class="w-16 bg-slate-800 border border-slate-600 rounded px-1 py-0.5 text-white text-xs
+                          focus:outline-none focus:border-emerald-500"
+                   min="0">
+            <button type="submit"
+                    class="ml-auto shrink-0 px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600
+                           active:bg-emerald-800 text-white text-xs font-semibold transition">
+                Go
+            </button>
+        </form>
+    </div>
     {{-- Win overlay --}}
     <div id="overlay"
          class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">
