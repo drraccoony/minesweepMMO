@@ -25,6 +25,12 @@
         <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>
         <span id="hud-flags"   class="text-slate-400 opacity-0 hidden md:inline shrink-0"></span>
         <div class="ml-auto flex items-center gap-2 shrink-0">
+            {{-- Help button --}}
+            <button id="btn-help"
+                class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm font-bold"
+                title="How to play">
+                ?
+            </button>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
                 class="hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
@@ -158,7 +164,14 @@
         </div>
         <div class="bg-slate-900 rounded-lg p-3 mb-4">
             <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your 5-digit password</p>
-            <p id="profile-password" class="font-mono text-2xl tracking-[0.3em] text-emerald-400 font-bold"></p>
+            <div class="flex items-center justify-between gap-2">
+                <p id="profile-password" class="font-mono text-2xl tracking-[0.3em] text-emerald-400 font-bold"></p>
+                <button id="btn-copy-password"
+                    class="shrink-0 px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-300 text-xs transition"
+                    title="Copy password">
+                    Copy
+                </button>
+            </div>
             <p class="text-xs text-slate-600 mt-1">Use this to rejoin on another device</p>
         </div>
         {{-- Settings section --}}
@@ -179,6 +192,131 @@
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">
             Switch Account
         </button>
+    </div>
+
+    {{-- ─── Help modal ───────────────────────────────────────────────────────── --}}
+    <div id="help-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-lg mx-4 flex flex-col max-h-[90vh]">
+
+            {{-- Header --}}
+            <div class="flex items-center justify-between px-6 pt-6 pb-4 shrink-0">
+                <div>
+                    <h2 class="text-2xl font-bold text-white">How to Play</h2>
+                </div>
+                <button id="btn-help-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+
+            {{-- Scrollable body --}}
+            <div class="overflow-y-auto px-6 pb-6 space-y-5 text-sm">
+
+                {{-- Goal --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">The Goal</p>
+                    <p class="text-slate-300 leading-relaxed">
+                        Clear the field of mines by <strong class="text-white">opening cells that don't contain mines</strong>
+                        and <strong class="text-white">flagging cells that do</strong>.
+                        Work together with other players to clear the entire shared board.
+                    </p>
+                </div>
+
+                {{-- Numbers --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Reading the Numbers</p>
+                    <p class="text-slate-300 leading-relaxed mb-3">
+                        Every number tells you how many mines are hidden in the <strong class="text-white">8 cells directly surrounding it</strong>.
+                        A <strong class="text-white">1</strong> means exactly one of those 8 neighbours is a mine.
+                        A <strong class="text-white">3</strong> means three of them are.
+                    </p>
+                    {{-- Visual example --}}
+                    <div class="bg-slate-900 rounded-xl p-4 flex items-center justify-center gap-1 font-mono text-xs select-none">
+                        @php
+                            $grid = [
+                                ['?','?','?'],
+                                ['?','1','?'],
+                                ['?','?','?'],
+                            ];
+                        @endphp
+                        <div class="grid grid-cols-3 gap-0.5">
+                            @foreach ($grid as $row)
+                                @foreach ($row as $cell)
+                                    @if ($cell === '?')
+                                        <div class="w-8 h-8 flex items-center justify-center rounded bg-slate-700 text-slate-500 font-bold">·</div>
+                                    @else
+                                        <div class="w-8 h-8 flex items-center justify-center rounded bg-slate-600 text-blue-300 font-bold text-sm">{{ $cell }}</div>
+                                    @endif
+                                @endforeach
+                            @endforeach
+                        </div>
+                        <div class="ml-4 text-slate-400 leading-relaxed text-xs max-w-[160px]">
+                            This <span class="text-blue-300 font-bold">1</span> means exactly <strong class="text-white">one mine</strong> is somewhere in the 8 surrounding cells.
+                        </div>
+                    </div>
+                    <p class="text-slate-400 leading-relaxed mt-3">
+                        If you open a cell with <strong class="text-white">no mines nearby</strong>, it's blank and automatically opens all its neighbours too; this can reveal large areas at once.
+                    </p>
+                </div>
+
+                {{-- Multiplayer rules --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Multiplayer Rules</p>
+                    <div class="bg-slate-900 rounded-xl overflow-hidden divide-y divide-slate-700/60">
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center mt-0.5">💥</span>
+                            <span class="text-slate-300">Hit a mine and you're on a <strong class="text-white">3-minute timeout</strong>. The board keeps going for everyone else.</span>
+                        </div>
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center mt-0.5">🚩</span>
+                            <span class="text-slate-300">Flags are <strong class="text-white">visible to all players</strong>. Anyone can place or remove them, and each player has a flag limit.</span>
+                        </div>
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center mt-0.5">🎉</span>
+                            <span class="text-slate-300">When the board is fully cleared, a <strong class="text-white">game admin</strong> will start a fresh round.</span>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Controls --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Controls</p>
+                    <div class="bg-slate-900 rounded-xl overflow-hidden divide-y divide-slate-700/60">
+                        <div class="px-4 py-2.5">
+                            <span class="text-slate-300"><strong class="text-white">Left-click</strong> — reveal a cell</span>
+                        </div>
+                        <div class="px-4 py-2.5">
+                            <span class="text-slate-300"><strong class="text-white">Right-click</strong> — place / remove a flag</span>
+                        </div>
+                        <div class="px-4 py-2.5">
+                            <span class="text-slate-300"><strong class="text-white">Click &amp; drag</strong> — pan the board</span>
+                        </div>
+                        <div class="px-4 py-2.5">
+                            <span class="text-slate-300"><strong class="text-white">Scroll wheel</strong> — zoom in / out</span>
+                        </div>
+                        <div class="px-4 py-2.5">
+                            <span class="text-slate-300">Touchscreen: <strong class="text-white">Tap</strong> reveal · <strong class="text-white">long-press</strong> flag · <strong class="text-white">pinch</strong> zoom</span>
+                        </div>
+                        <div class="px-4 py-2.5">
+                            <span class="text-slate-300"><strong class="text-white">Click or drag</strong> the mini-map to pan. The white box is your view</span>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Account --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Your Account</p>
+                    <div class="bg-slate-900 rounded-xl overflow-hidden divide-y divide-slate-700/60">
+                        <div class="flex items-start gap-3 px-4 py-2.5">
+                            <span class="text-base w-6 text-center mt-0.5">🔑</span>
+                            <span class="text-slate-300">Your profile shows a <strong class="text-white">5-digit password</strong>. Save it to rejoin from another device or browser.</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
     </div>
 
     {{-- ─── Onboarding modal ─────────────────────────────────────────────────── --}}

@@ -1139,6 +1139,23 @@ function setupOnboarding() {
     });
 
     // Switch account from profile panel
+    const copyBtn = document.getElementById('btn-copy-password');
+    if (copyBtn) {
+        copyBtn.addEventListener('click', () => {
+            const pwd = document.getElementById('profile-password')?.textContent ?? '';
+            if (!pwd) return;
+            navigator.clipboard.writeText(pwd).then(() => {
+                const orig = copyBtn.textContent;
+                copyBtn.textContent = 'Copied!';
+                copyBtn.classList.add('text-emerald-400');
+                setTimeout(() => {
+                    copyBtn.textContent = orig;
+                    copyBtn.classList.remove('text-emerald-400');
+                }, 1500);
+            });
+        });
+    }
+
     document.getElementById('btn-switch-account').addEventListener('click', () => {
         hideProfile();
         showOnboarding('return');
@@ -1153,6 +1170,25 @@ function setupOnboarding() {
     // Click outside profile panel closes it
     document.addEventListener('click', () => hideProfile());
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
+}
+
+// ─── Help modal ──────────────────────────────────────────────────────────────
+
+function setupHelp() {
+    const modal    = document.getElementById('help-modal');
+    const btnOpen  = document.getElementById('btn-help');
+    const btnClose = document.getElementById('btn-help-close');
+    if (!modal || !btnOpen) return;
+
+    const open  = () => modal.classList.remove('hidden');
+    const close = () => modal.classList.add('hidden');
+
+    btnOpen.addEventListener('click', open);
+    btnClose.addEventListener('click', close);
+    // Close on backdrop click
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+    // Close on Escape
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 }
 
 // ─── Input ───────────────────────────────────────────────────────────────────
@@ -1427,6 +1463,7 @@ function setupMobile() {
 resize();
 setupEcho();
 setupOnboarding();
+setupHelp();
 setupMobile();
 loadMinimapSetting();
 loadState();
