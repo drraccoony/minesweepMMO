@@ -23,10 +23,12 @@ const state = {
     mineCount:      3600,
     status:         'new',         // new | playing | won
     revealed:       new Map(),     // idx → adjacentCount (0–8)
-    flagged:        new Set(),     // idx
+    flagged:        new Map(),     // idx → {color, username}
     detonations:    new Map(),     // idx → expiry timestamp ms  (flash effects)
-    myPlayerId:     null,          // assigned by server on state load
+    myPlayerId:     null,          // assigned after player joins/rejoins
     myTimeoutUntil: null,          // Unix seconds — null when not timed out
+    myPlayerName:   null,          // display username
+    myPlayerColor:  '#3b82f6',     // player's chosen colour
 };
 
 // ─── Canvas / viewport ───────────────────────────────────────────────────────
@@ -40,6 +42,7 @@ let zoom        = 1.0;
 let isDragging  = false;
 let dragStart   = null;
 let panStart    = null;
+let hoverIdx    = null;
 
 // ─── Colours ─────────────────────────────────────────────────────────────────
 
@@ -77,6 +80,15 @@ function cellInBounds(x, y) {
     return x >= 0 && x < state.width && y >= 0 && y < state.height;
 }
 
+/**
+ * Minimum zoom level — scales dynamically with viewport so that at most
+ * ~50,000 cells are visible at once, keeping rendering fast on huge boards.
+ */
+function getMinZoom() {
+    const cellPxMin = Math.sqrt(canvas.width * canvas.height / 50000);
+    return Math.max(0.04, cellPxMin / CELL);
+}
+
 function isTimedOut() {
     return state.myTimeoutUntil !== null && state.myTimeoutUntil > Date.now() / 1000;
 }
@@ -105,7 +117,7 @@ function render() {
                 const exp = state.detonations.get(idx);
                 if (exp && now < exp)             ctx.fillStyle = C.detonated;
                 else if (state.revealed.has(idx)) ctx.fillStyle = '#94a3b8';
-                else if (state.flagged.has(idx))  ctx.fillStyle = '#f97316';
+                else if (state.flagged.has(idx))  ctx.fillStyle = state.flagged.get(idx).color ?? '#f97316';
                 else                              ctx.fillStyle = C.unrevealed;
                 ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
             }
@@ -131,9 +143,15 @@ function drawCell(cx, cy, cellPx, now) {
 
     if (isDet)           ctx.fillStyle = C.detonated;
     else if (isRevealed) ctx.fillStyle = C.revealed;
-    else if (isFlagged)  ctx.fillStyle = C.flagBg;
+    else if (isFlagged)  ctx.fillStyle = state.flagged.get(idx).color ?? C.flagBg;
     else                 ctx.fillStyle = C.unrevealed;
     ctx.fillRect(sx, sy, cellPx, cellPx);
+
+    // Hover highlight on interactive (non-revealed) cells
+    if (idx === hoverIdx && !isRevealed && !isDet) {
+        ctx.fillStyle = 'rgba(255,255,255,0.13)';
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+    }
 
     ctx.strokeStyle = isRevealed ? C.revBorder : C.unrevBorder;
     ctx.lineWidth   = Math.max(0.5, cellPx * 0.03);
@@ -168,18 +186,24 @@ function csrfToken() {
     return document.querySelector('meta[name=csrf-token]')?.content ?? '';
 }
 
-async function apiPost(url) {
-    const res = await fetch(url, {
+async function apiPost(url, body = null) {
+    const opts = {
         method:  'POST',
         headers: {
             'X-CSRF-TOKEN': csrfToken(),
             'Accept':       'application/json',
         },
-    });
+    };
+    if (body !== null) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
     return res.json();
 }
 
 async function apiReveal(x, y) {
+    if (!state.myPlayerId) return;
     if (state.status === 'won') return;
     if (isTimedOut()) return;
     const idx = y * state.width + x;
@@ -197,11 +221,12 @@ async function apiReveal(x, y) {
 }
 
 async function apiFlag(x, y) {
+    if (!state.myPlayerId) return;
     if (state.status === 'won') return;
     if (isTimedOut()) return;
     const data = await apiPost(`/game/flag/${x}/${y}`);
     if (!data.ok) return;
-    if (data.flagged) state.flagged.add(data.idx);
+    if (data.flagged) state.flagged.set(data.idx, { color: data.color, username: data.username });
     else              state.flagged.delete(data.idx);
     render();
     updateHUD();
@@ -275,8 +300,8 @@ async function loadState() {
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
     }
-    for (const idx of data.flagged ?? []) {
-        state.flagged.add(idx);
+    for (const [idx, color, username] of data.flagged ?? []) {
+        state.flagged.set(idx, { color, username });
     }
 
     // Restore timeout if still active (e.g. after page refresh)
@@ -285,6 +310,7 @@ async function loadState() {
         showTimeoutOverlay(data.timeout_until);
     }
 
+    zoom  = Math.max(zoom, getMinZoom());
     pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
     pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
 
@@ -295,7 +321,21 @@ async function loadState() {
     }
 
     render();
+
+    if (!data.player_id) {
+        // Not registered — show onboarding; pre-select "Returning" tab if we
+        // have saved credentials (e.g. server session expired).
+        const saved = loadPlayerLocal();
+        showOnboarding(saved ? 'return' : 'new');
+        return;
+    }
+
+    // Player already registered in this session
+    state.myPlayerName  = data.player?.username ?? null;
+    state.myPlayerColor = data.player?.color    ?? '#3b82f6';
+
     updateHUD();
+    updatePlayerHUD();
 }
 
 // ─── WebSocket listeners ─────────────────────────────────────────────────────
@@ -316,7 +356,7 @@ function setupEcho() {
             updateHUD();
         })
         .listen('.cell.flagged', (e) => {
-            if (e.flagged) state.flagged.add(e.idx);
+            if (e.flagged) state.flagged.set(e.idx, { color: e.color, username: e.username });
             else           state.flagged.delete(e.idx);
             render();
             updateHUD();
@@ -406,6 +446,249 @@ function hideTimeoutOverlay() {
     document.getElementById('timeout-overlay').classList.add('hidden');
 }
 
+// ─── Player colours ───────────────────────────────────────────────────────────
+
+const PLAYER_COLORS = [
+    '#ef4444', // Red
+    '#f97316', // Orange
+    '#eab308', // Yellow
+    '#22c55e', // Green
+    '#14b8a6', // Teal
+    '#3b82f6', // Blue
+    '#8b5cf6', // Violet
+    '#ec4899', // Pink
+    '#f8fafc', // White
+    '#94a3b8', // Silver
+];
+
+// ─── LocalStorage helpers ─────────────────────────────────────────────────────
+
+function savePlayerLocal(username, color, password) {
+    localStorage.setItem('minesweeper_player', JSON.stringify({ username, color, password }));
+}
+
+function loadPlayerLocal() {
+    try {
+        const raw = localStorage.getItem('minesweeper_player');
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        return null;
+    }
+}
+
+// ─── Player HUD (avatar button) ───────────────────────────────────────────────
+
+function isLightColor(hex) {
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    return (r * 0.299 + g * 0.587 + b * 0.114) > 170;
+}
+
+function updatePlayerHUD() {
+    const btn = document.getElementById('player-avatar-btn');
+    if (!btn) return;
+    const name  = state.myPlayerName  ?? '?';
+    const color = state.myPlayerColor ?? '#475569';
+    btn.textContent      = name[0].toUpperCase();
+    btn.style.background = color;
+    btn.style.color      = isLightColor(color) ? '#0f172a' : '#ffffff';
+    btn.classList.remove('hidden');
+}
+
+// ─── Onboarding modal ─────────────────────────────────────────────────────────
+
+let selectedColor = PLAYER_COLORS[5]; // Default blue
+
+function buildColorPicker() {
+    const container = document.getElementById('color-picker');
+    if (!container || container.children.length > 0) return;
+    for (const color of PLAYER_COLORS) {
+        const btn = document.createElement('button');
+        btn.type           = 'button';
+        btn.dataset.color  = color;
+        btn.title          = color;
+        btn.style.cssText  = `
+            width:36px; height:36px; border-radius:50%; cursor:pointer;
+            background:${color}; border:3px solid transparent;
+            transition: border-color 0.15s, transform 0.15s;
+        `;
+        btn.addEventListener('click', () => {
+            selectedColor = color;
+            container.querySelectorAll('button').forEach((b) => {
+                const sel = b.dataset.color === color;
+                b.style.borderColor = sel ? '#ffffff' : 'transparent';
+                b.style.transform   = sel ? 'scale(1.25)' : 'scale(1)';
+            });
+        });
+        if (color === selectedColor) {
+            btn.style.borderColor = '#ffffff';
+            btn.style.transform   = 'scale(1.25)';
+        }
+        container.appendChild(btn);
+    }
+}
+
+function switchOnboardingTab(tab) {
+    const isNew = tab === 'new';
+    document.getElementById('form-new').classList.toggle('hidden', !isNew);
+    document.getElementById('form-return').classList.toggle('hidden', isNew);
+
+    const newBtn    = document.getElementById('tab-new-btn');
+    const returnBtn = document.getElementById('tab-return-btn');
+
+    newBtn.classList.toggle('border-emerald-400', isNew);
+    newBtn.classList.toggle('text-emerald-400',   isNew);
+    newBtn.classList.toggle('border-transparent', !isNew);
+    newBtn.classList.toggle('text-slate-400',     !isNew);
+
+    returnBtn.classList.toggle('border-emerald-400', !isNew);
+    returnBtn.classList.toggle('text-emerald-400',   !isNew);
+    returnBtn.classList.toggle('border-transparent',  isNew);
+    returnBtn.classList.toggle('text-slate-400',      isNew);
+}
+
+function showOnboarding(tab = 'new') {
+    buildColorPicker();
+    const el = document.getElementById('onboarding');
+    if (el) el.classList.remove('hidden');
+    switchOnboardingTab(tab);
+    // Pre-fill username on returning tab if we have local data
+    const saved = loadPlayerLocal();
+    if (saved) {
+        const u = document.getElementById('input-return-username');
+        if (u && !u.value) u.value = saved.username;
+    }
+}
+
+function hideOnboarding() {
+    const el = document.getElementById('onboarding');
+    if (el) el.classList.add('hidden');
+}
+
+// ─── Profile panel ────────────────────────────────────────────────────────────
+
+function showProfile() {
+    const saved = loadPlayerLocal();
+    const name  = saved?.username ?? state.myPlayerName ?? '?';
+    const color = saved?.color    ?? state.myPlayerColor ?? '#475569';
+    const pass  = saved?.password ?? '?????';
+
+    const avatar = document.getElementById('profile-avatar-large');
+    if (avatar) {
+        avatar.textContent      = name[0].toUpperCase();
+        avatar.style.background = color;
+        avatar.style.color      = isLightColor(color) ? '#0f172a' : '#ffffff';
+    }
+    const uEl = document.getElementById('profile-username');
+    const pEl = document.getElementById('profile-password');
+    if (uEl) uEl.textContent = name;
+    if (pEl) pEl.textContent = pass;
+
+    document.getElementById('profile-panel').classList.remove('hidden');
+}
+
+function hideProfile() {
+    document.getElementById('profile-panel').classList.add('hidden');
+}
+
+// ─── Player API ───────────────────────────────────────────────────────────────
+
+async function joinPlayer(username, color) {
+    const errorEl = document.getElementById('join-error');
+    errorEl.classList.add('hidden');
+
+    const data = await apiPost('/player/join', { username: username.trim(), color });
+
+    if (!data.ok) {
+        const msgs = {
+            username_taken: 'That username is already taken.',
+        };
+        errorEl.textContent = msgs[data.reason] ?? (data.message ?? 'Something went wrong.');
+        errorEl.classList.remove('hidden');
+        return;
+    }
+
+    savePlayerLocal(data.username, data.color, data.password);
+    state.myPlayerId    = data.player_id;
+    state.myPlayerName  = data.username;
+    state.myPlayerColor = data.color;
+
+    hideOnboarding();
+    updateHUD();
+    updatePlayerHUD();
+}
+
+async function rejoinPlayer(username, password) {
+    const errorEl = document.getElementById('rejoin-error');
+    errorEl.classList.add('hidden');
+
+    const data = await apiPost('/player/rejoin', { username: username.trim(), password: password.trim() });
+
+    if (!data.ok) {
+        errorEl.textContent = 'Invalid username or password.';
+        errorEl.classList.remove('hidden');
+        return;
+    }
+
+    // Store password from form input (server never returns it for security)
+    savePlayerLocal(data.username, data.color, password.trim());
+    state.myPlayerId    = data.player_id;
+    state.myPlayerName  = data.username;
+    state.myPlayerColor = data.color;
+
+    hideOnboarding();
+    updateHUD();
+    updatePlayerHUD();
+}
+
+// ─── Onboarding event listeners ───────────────────────────────────────────────
+
+function setupOnboarding() {
+    buildColorPicker();
+    document.getElementById('tab-new-btn').addEventListener('click', () => switchOnboardingTab('new'));
+    document.getElementById('tab-return-btn').addEventListener('click', () => switchOnboardingTab('return'));
+
+    document.getElementById('btn-join').addEventListener('click', () => {
+        const username = document.getElementById('input-username').value.trim();
+        if (!username) return;
+        joinPlayer(username, selectedColor);
+    });
+
+    document.getElementById('input-username').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') document.getElementById('btn-join').click();
+    });
+
+    document.getElementById('btn-rejoin').addEventListener('click', () => {
+        const username = document.getElementById('input-return-username').value.trim();
+        const password = document.getElementById('input-return-password').value.trim();
+        if (!username || password.length !== 5) return;
+        rejoinPlayer(username, password);
+    });
+
+    document.getElementById('input-return-password').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') document.getElementById('btn-rejoin').click();
+    });
+
+    // Avatar button toggles profile panel
+    document.getElementById('player-avatar-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const panel = document.getElementById('profile-panel');
+        if (panel.classList.contains('hidden')) showProfile();
+        else hideProfile();
+    });
+
+    // Switch account from profile panel
+    document.getElementById('btn-switch-account').addEventListener('click', () => {
+        hideProfile();
+        showOnboarding('return');
+    });
+
+    // Click outside profile panel closes it
+    document.addEventListener('click', () => hideProfile());
+    document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
+}
+
 // ─── Input ───────────────────────────────────────────────────────────────────
 
 canvas.addEventListener('mousedown', (e) => {
@@ -425,6 +708,50 @@ canvas.addEventListener('mousemove', (e) => {
         render();
     }
 });
+
+// ─── Flag hover tooltip ───────────────────────────────────────────────────────
+
+let lastFlagTooltipIdx = null;
+
+canvas.addEventListener('mousemove', (e) => {
+    const { x, y } = screenToCell(e.clientX, e.clientY);
+    if (!cellInBounds(x, y)) {
+        if (hoverIdx !== null) { hoverIdx = null; render(); }
+        hideFlagTooltip();
+        return;
+    }
+    const idx   = y * state.width + x;
+
+    // Cell hover highlight
+    if (hoverIdx !== idx) { hoverIdx = idx; render(); }
+
+    const entry = state.flagged.get(idx);
+    if (entry) {
+        if (lastFlagTooltipIdx !== idx) {
+            lastFlagTooltipIdx = idx;
+            showFlagTooltip(entry.username, entry.color);
+        }
+    } else {
+        if (lastFlagTooltipIdx !== null) hideFlagTooltip();
+    }
+});
+
+canvas.addEventListener('mouseleave', () => {
+    hoverIdx = null;
+    render();
+    hideFlagTooltip();
+});
+
+function showFlagTooltip(username, color) {
+    document.getElementById('flag-tooltip-name').textContent = username;
+    document.getElementById('flag-tooltip-dot').style.background = color;
+    document.getElementById('flag-tooltip').classList.remove('hidden');
+}
+
+function hideFlagTooltip() {
+    lastFlagTooltipIdx = null;
+    document.getElementById('flag-tooltip').classList.add('hidden');
+}
 
 canvas.addEventListener('mouseup', (e) => {
     if (!isDragging) {
@@ -447,7 +774,7 @@ canvas.addEventListener('contextmenu', (e) => {
 canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const factor  = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const newZoom = Math.min(10, Math.max(0.04, zoom * factor));
+    const newZoom = Math.min(10, Math.max(getMinZoom(), zoom * factor));
     pan.x = e.clientX - (e.clientX - pan.x) * (newZoom / zoom);
     pan.y = e.clientY - (e.clientY - pan.y) * (newZoom / zoom);
     zoom  = newZoom;
@@ -478,7 +805,7 @@ canvas.addEventListener('touchmove', (e) => {
         const midY  = (t1.clientY + t2.clientY) / 2;
         if (lastTouchDist) {
             const factor  = dist / lastTouchDist;
-            const newZoom = Math.min(10, Math.max(0.04, zoom * factor));
+            const newZoom = Math.min(10, Math.max(getMinZoom(), zoom * factor));
             pan.x = midX - (midX - pan.x) * (newZoom / zoom);
             pan.y = midY - (midY - pan.y) * (newZoom / zoom);
             zoom  = newZoom;
@@ -523,6 +850,7 @@ document.getElementById('overlay-reset').addEventListener('click', () => {
 function resize() {
     canvas.width  = window.innerWidth;
     canvas.height = window.innerHeight;
+    zoom = Math.max(zoom, getMinZoom());
     render();
 }
 
@@ -532,4 +860,5 @@ window.addEventListener('resize', resize);
 
 resize();
 setupEcho();
+setupOnboarding();
 loadState();

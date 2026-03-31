@@ -13,15 +13,21 @@
     <canvas id="game-canvas" class="block touch-none"></canvas>
 
     {{-- HUD --}}
-    <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-4 px-4 py-2 bg-slate-900/80 backdrop-blur border-b border-slate-700 text-sm font-mono z-10">
-        <span class="font-bold text-base text-emerald-400">💣 MinesweeperMMO</span>
-        <span id="hud-status"  class="text-slate-300">Loading…</span>
-        <span id="hud-cells"   class="text-slate-400 hidden sm:inline"></span>
-        <span id="hud-flags"   class="text-slate-400 hidden sm:inline"></span>
-        <div class="ml-auto flex gap-2">
+    <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-3 px-4 py-2 bg-slate-900/80 backdrop-blur border-b border-slate-700 text-sm font-mono z-10">
+        <span class="font-bold text-base text-emerald-400 shrink-0">MinesweepOnline</span>
+        <span id="hud-status"  class="text-slate-300 truncate">Loading…</span>
+        <span id="hud-cells"   class="text-slate-400 hidden sm:inline shrink-0"></span>
+        <span id="hud-flags"   class="text-slate-400 hidden md:inline shrink-0"></span>
+        <div class="ml-auto flex items-center gap-2 shrink-0">
             <button id="hud-reset"
-                class="px-3 py-1 rounded bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-semibold transition">
+                class="hidden px-3 py-1 rounded bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-semibold transition text-xs">
                 New Game
+            </button>
+            {{-- Player avatar button — hidden until player is registered --}}
+            <button id="player-avatar-btn"
+                class="hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
+                title="Your profile">
+                ?
             </button>
         </div>
     </div>
@@ -33,7 +39,16 @@
         </span>
     </div>
 
-    {{-- Game-over / Win overlay --}}
+    {{-- Flag hover tooltip (sits just below the top navbar) --}}
+    <div id="flag-tooltip"
+         class="hidden fixed top-15 inset-x-0 flex justify-center pt-2 pointer-events-none z-10">
+        <span class="text-xs text-white bg-slate-900/90 px-3 py-1 rounded-md flex items-center gap-2">
+            <span id="flag-tooltip-dot" class="inline-block w-2.5 h-2.5 rounded-full shrink-0"></span>
+            🚩 Flagged by <strong id="flag-tooltip-name" class="font-semibold ml-0.5"></strong>
+        </span>
+    </div>
+
+    {{-- Win overlay --}}
     <div id="overlay"
          class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">
         <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">
@@ -46,7 +61,7 @@
         </div>
     </div>
 
-    {{-- Timeout overlay (only visible to the timed-out player) --}}
+    {{-- Timeout overlay --}}
     <div id="timeout-overlay"
          class="hidden fixed inset-0 flex items-center justify-center z-20 pointer-events-none">
         <div class="bg-red-950 border-2 border-red-500 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">
@@ -55,6 +70,98 @@
             <p class="text-slate-400 text-sm mb-4">Timeout — the board keeps going for everyone else.</p>
             <p id="timeout-countdown" class="text-6xl font-mono font-bold text-red-400 tabular-nums"></p>
             <p class="text-slate-500 text-xs mt-3">You can play again when the timer reaches 0:00</p>
+        </div>
+    </div>
+
+    {{-- ─── Profile panel (dropdown from avatar button) ─────────────────────── --}}
+    <div id="profile-panel"
+         class="hidden fixed top-12 right-4 z-30 bg-slate-800 border border-slate-600 rounded-xl shadow-2xl w-64 p-5">
+        <div class="flex items-center gap-3 mb-4">
+            <div id="profile-avatar-large"
+                 class="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-xl shrink-0">
+            </div>
+            <div class="overflow-hidden">
+                <p id="profile-username" class="font-bold text-white truncate text-base"></p>
+                <p class="text-xs text-slate-400">Active player</p>
+            </div>
+        </div>
+        <div class="bg-slate-900 rounded-lg p-3 mb-4">
+            <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your 5-digit password</p>
+            <p id="profile-password" class="font-mono text-2xl tracking-[0.3em] text-emerald-400 font-bold"></p>
+            <p class="text-xs text-slate-600 mt-1">Use this to rejoin on another device</p>
+        </div>
+        <button id="btn-switch-account"
+            class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">
+            Switch Account
+        </button>
+    </div>
+
+    {{-- ─── Onboarding modal ─────────────────────────────────────────────────── --}}
+    <div id="onboarding"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+
+            {{-- Header --}}
+            <div class="px-6 pt-6 pb-4">
+                <h2 class="text-2xl font-bold text-white mb-1">Join MinesweeperMMO</h2>
+                <p class="text-slate-400 text-sm">Play together on a 200×100 shared board</p>
+            </div>
+
+            {{-- Tabs --}}
+            <div class="flex border-b border-slate-700 px-6">
+                <button id="tab-new-btn"
+                    class="onboarding-tab pb-3 px-1 mr-6 text-sm font-semibold border-b-2 border-emerald-400 text-emerald-400 transition">
+                    New Player
+                </button>
+                <button id="tab-return-btn"
+                    class="onboarding-tab pb-3 px-1 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+                    Returning Player
+                </button>
+            </div>
+
+            {{-- New player form --}}
+            <div id="form-new" class="px-6 py-5 space-y-4">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Username</label>
+                    <input id="input-username" type="text" maxlength="30" placeholder="MineSnail51"
+                        autocomplete="off" spellcheck="false"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
+                    <p class="text-xs text-slate-600 mt-1">2–30 characters · letters, numbers, spaces, _ and -</p>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-2 uppercase tracking-wide">Pick a color</label>
+                    <div id="color-picker" class="flex flex-wrap gap-2">
+                        {{-- Filled by JS --}}
+                    </div>
+                </div>
+                <p id="join-error" class="text-red-400 text-sm hidden"></p>
+                <button id="btn-join"
+                    class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
+                    Join Game
+                </button>
+            </div>
+
+            {{-- Returning player form --}}
+            <div id="form-return" class="hidden px-6 py-5 space-y-4">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Username</label>
+                    <input id="input-return-username" type="text" maxlength="30" placeholder="Your username"
+                        autocomplete="off" spellcheck="false"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">5-Digit Password</label>
+                    <input id="input-return-password" type="text" maxlength="5" placeholder="00000"
+                        autocomplete="off" inputmode="numeric"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono tracking-widest focus:outline-none focus:border-emerald-400 transition">
+                </div>
+                <p id="rejoin-error" class="text-red-400 text-sm hidden"></p>
+                <button id="btn-rejoin"
+                    class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
+                    Rejoin Game
+                </button>
+            </div>
+
         </div>
     </div>
 

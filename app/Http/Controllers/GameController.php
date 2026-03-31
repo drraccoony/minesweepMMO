@@ -7,34 +7,40 @@ use App\Events\CellsRevealed;
 use App\Events\GameReset;
 use App\Events\PlayerTimeout;
 use App\Models\GameBoard;
+use App\Models\Player;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class GameController extends Controller
 {
     public function index()
     {
-        if (!session()->has('player_id')) {
-            session(['player_id' => Str::uuid()->toString()]);
-        }
         return view('game');
     }
 
     /**
-     * Return full board state plus this player's session UUID and active timeout.
+     * Return full board state plus this player's info if they have an active session.
      * Creates the board if it doesn't exist yet.
      */
     public function state(): JsonResponse
     {
-        if (!session()->has('player_id')) {
-            session(['player_id' => Str::uuid()->toString()]);
-        }
         $playerId = session('player_id');
+        $player   = $playerId ? Player::find($playerId) : null;
 
         $board = GameBoard::current();
+
+        $rawFlagged = $board->flagged ?? [];
+        $flaggedForClient = [];
+        if (!empty($rawFlagged) && is_array($rawFlagged[0])) {
+            $players = Player::whereIn('id', array_unique(array_column($rawFlagged, 1)))
+                ->get()->keyBy('id');
+            $flaggedForClient = array_map(function ($p) use ($players) {
+                $player = $players[$p[1]] ?? null;
+                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?'];
+            }, $rawFlagged);
+        }
 
         return response()->json([
             'width'         => $board->width,
@@ -42,9 +48,10 @@ class GameController extends Controller
             'mine_count'    => $board->mine_count,
             'status'        => $board->status,
             'revealed'      => $board->revealed ?? [],
-            'flagged'       => $board->flagged  ?? [],
-            'player_id'     => $playerId,
-            'timeout_until' => Cache::get("minesweeper:timeout:{$playerId}"),
+            'flagged'       => $flaggedForClient,
+            'player_id'     => $player?->id,
+            'player'        => $player ? ['username' => $player->username, 'color' => $player->color] : null,
+            'timeout_until' => $player ? Cache::get("minesweeper:timeout:{$player->id}") : null,
         ]);
     }
 
@@ -90,8 +97,8 @@ class GameController extends Controller
             foreach ($board->revealed ?? [] as [$i, $c]) {
                 $revMap[$i] = $c;
             }
-            $flagSet = array_flip($board->flagged ?? []);
-            $mineSet = array_flip($board->mines   ?? []);
+            $flagSet = $board->flaggedIdxSet();
+            $mineSet = array_flip($board->mines ?? []);
             $idx     = $y * $board->width + $x;
 
             if (array_key_exists($idx, $revMap) || array_key_exists($idx, $flagSet)) {
@@ -155,7 +162,12 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
 
-        ['result' => $result, 'event' => $event] = DB::transaction(function () use ($x, $y) {
+        $player = Player::find($playerId);
+        if (!$player) {
+            return response()->json(['ok' => false, 'reason' => 'no_session']);
+        }
+
+        ['result' => $result, 'event' => $event] = DB::transaction(function () use ($x, $y, $playerId, $player) {
             $board = GameBoard::lockForUpdate()->firstOrFail();
 
             if ($board->status !== 'playing' && $board->status !== 'new') {
@@ -173,20 +185,28 @@ class GameController extends Controller
                 }
             }
 
-            $flaggedFlip = array_flip($board->flagged ?? []);
-            if (array_key_exists($idx, $flaggedFlip)) {
-                unset($flaggedFlip[$idx]);
+            // Normalize to [[idx, player_id], ...], dropping any legacy plain-int entries
+            $flaggedPairs = array_values(array_filter($board->flagged ?? [], 'is_array'));
+            $existingKey  = null;
+            foreach ($flaggedPairs as $k => [$fIdx]) {
+                if ($fIdx === $idx) { $existingKey = $k; break; }
+            }
+
+            if ($existingKey !== null) {
+                array_splice($flaggedPairs, $existingKey, 1);
                 $isFlagged = false;
             } else {
-                $flaggedFlip[$idx] = 0;
+                $flaggedPairs[] = [$idx, $playerId];
                 $isFlagged = true;
             }
-            $board->flagged = array_keys($flaggedFlip);
+            $board->flagged = $flaggedPairs;
             $board->save();
 
+            $color    = $isFlagged ? $player->color    : '';
+            $username = $isFlagged ? $player->username  : '';
             return [
-                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged],
-                'event'  => new CellFlagged($idx, $isFlagged),
+                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username],
+                'event'  => new CellFlagged($idx, $isFlagged, $playerId, $color, $username),
             ];
         });
 

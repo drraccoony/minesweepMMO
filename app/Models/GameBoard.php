@@ -11,17 +11,17 @@ class GameBoard extends Model
     protected $casts = [
         'mines'    => 'array',   // [idx, ...]
         'revealed' => 'array',   // [[idx, count], ...]
-        'flagged'  => 'array',   // [idx, ...]
+        'flagged'  => 'array',   // [[idx, player_id], ...]
     ];
 
     // ─── Factory ─────────────────────────────────────────────────────────────
 
-    public static function createFresh(): self
+    public static function createFresh(int $width = 200, int $height = 100, int $mineCount = 3600): self
     {
         return static::create([
-            'width'      => 200,
-            'height'     => 100,
-            'mine_count' => 3600,
+            'width'      => $width,
+            'height'     => $height,
+            'mine_count' => $mineCount,
             'mines'      => [],
             'revealed'   => [],
             'flagged'    => [],
@@ -81,7 +81,7 @@ class GameBoard extends Model
             $revMap[$idx] = $count;
         }
 
-        $flagSet = array_flip($this->flagged ?? []);
+        $flagSet = $this->flaggedIdxSet();
 
         $startIdx = $y * $this->width + $x;
 
@@ -134,6 +134,19 @@ class GameBoard extends Model
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    /**
+     * Returns an idx-keyed set of all flagged cell indices.
+     * Handles both old format [idx, ...] and new format [[idx, player_id], ...].
+     */
+    public function flaggedIdxSet(): array
+    {
+        $set = [];
+        foreach ($this->flagged ?? [] as $entry) {
+            $set[is_array($entry) ? $entry[0] : (int)$entry] = true;
+        }
+        return $set;
+    }
 
     private function adjacentMineCount(int $x, int $y, array $mineSet): int
     {
