@@ -43,7 +43,7 @@ class GameController extends Controller
                 ->get()->keyBy('id');
             $flaggedForClient = array_map(function ($p) use ($players) {
                 $player = $players[$p[1]] ?? null;
-                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool)($p[3] ?? false)];
+                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool)($p[3] ?? false), $p[2] ?? null];
             }, $rawFlagged);
         }
 
@@ -150,10 +150,11 @@ class GameController extends Controller
         // Mine hit: write timeout to cache and broadcast outside the transaction
         if ($result['__mine_hit'] ?? false) {
             $until = time() + 180; // 3-minute cooldown
+            $triggeredAt = time();
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
-            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true));
+            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt]);
         }
 
         // Return early for any other non-ok result (already_done, game_over, etc.)
@@ -265,7 +266,7 @@ class GameController extends Controller
             $username = $isFlagged ? $player->username  : '';
             return [
                 'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username, 'placedAt' => $isFlagged ? $placedAt : null],
-                'event'  => new CellFlagged($idx, $isFlagged, $playerId, $color, $username),
+                'event'  => new CellFlagged($idx, $isFlagged, $playerId, $color, $username, false, $isFlagged ? $placedAt : null),
             ];
         });
 
@@ -404,10 +405,11 @@ class GameController extends Controller
 
         if ($result['__mine_hit'] ?? false) {
             $until = time() + 180;
+            $triggeredAt = time();
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
-            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true));
+            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx']]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt]);
         }
 
         if (!($result['ok'] ?? false)) {

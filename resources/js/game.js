@@ -493,7 +493,7 @@ async function apiReveal(x, y) {
         }
         if (data.reason === 'mine') {
             // Immediately mark the cell as a detonated mine without waiting for WebSocket
-            state.flagged.set(idx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '' });
+            state.flagged.set(idx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(idx);
             addDetonation(idx);
             render();
@@ -513,7 +513,7 @@ async function apiFlag(x, y) {
         else if (data.reason === 'flag_limit') showToast('🚩 Flag limit reached (max 60)');
         return;
     }
-    if (data.flagged) state.flagged.set(data.idx, { color: data.color, username: data.username });
+    if (data.flagged) state.flagged.set(data.idx, { color: data.color, username: data.username, placedAt: data.placedAt ?? null });
     else              state.flagged.delete(data.idx);
     render();
     updateHUD();
@@ -553,7 +553,7 @@ async function apiChord(x, y) {
         }
         if (data.reason === 'mine' && data.mineIdx != null) {
             // Immediately mark the mine cell without waiting for WebSocket
-            state.flagged.set(data.mineIdx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '' });
+            state.flagged.set(data.mineIdx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(data.mineIdx);
             addDetonation(data.mineIdx);
             render();
@@ -642,8 +642,8 @@ async function loadState() {
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
     }
-    for (const [idx, color, username, isDetonated] of data.flagged ?? []) {
-        state.flagged.set(idx, { color, username });
+    for (const [idx, color, username, isDetonated, placedAt] of data.flagged ?? []) {
+        state.flagged.set(idx, { color, username, placedAt: placedAt ?? null });
         if (isDetonated) state.detonatedFlags.add(idx);
     }
 
@@ -719,7 +719,7 @@ function setupEcho() {
         })
         .listen('.cell.flagged', (e) => {
             if (e.flagged) {
-                state.flagged.set(e.idx, { color: e.color, username: e.username });
+                state.flagged.set(e.idx, { color: e.color, username: e.username, placedAt: e.placedAt ?? null });
                 if (e.isDetonated) state.detonatedFlags.add(e.idx);
             } else {
                 state.flagged.delete(e.idx);
@@ -1337,7 +1337,7 @@ canvas.addEventListener('mousemove', (e) => {
     if (entry) {
         if (lastFlagTooltipIdx !== idx) {
             lastFlagTooltipIdx = idx;
-            showFlagTooltip(entry.username, entry.color);
+            showFlagTooltip(entry.username, entry.color, state.detonatedFlags.has(idx), entry.placedAt ?? null);
         }
     } else {
         if (lastFlagTooltipIdx !== null) hideFlagTooltip();
@@ -1353,9 +1353,26 @@ canvas.addEventListener('mouseleave', () => {
     hideFlagTooltip();
 });
 
-function showFlagTooltip(username, color) {
+function showFlagTooltip(username, color, isDetonated, placedAt) {
     document.getElementById('flag-tooltip-name').textContent = username;
     document.getElementById('flag-tooltip-dot').style.background = color;
+    const labelEl = document.getElementById('flag-tooltip-label');
+    const timeEl  = document.getElementById('flag-tooltip-time');
+    labelEl.textContent = isDetonated ? '💥 Triggered by' : '🚩 Flagged by';
+    if (placedAt) {
+        const rtf  = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+        const secs = Math.round(placedAt - Date.now() / 1000);
+        const abs  = Math.abs(secs);
+        let rel;
+        if      (abs < 60)    rel = rtf.format(secs, 'second');
+        else if (abs < 3600)  rel = rtf.format(Math.round(secs / 60), 'minute');
+        else if (abs < 86400) rel = rtf.format(Math.round(secs / 3600), 'hour');
+        else                  rel = rtf.format(Math.round(secs / 86400), 'day');
+        timeEl.textContent = ' ' + rel;
+        timeEl.classList.remove('hidden');
+    } else {
+        timeEl.classList.add('hidden');
+    }
     document.getElementById('flag-tooltip').classList.remove('hidden');
 }
 

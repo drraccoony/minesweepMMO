@@ -17,6 +17,7 @@ class CellFlagged implements ShouldBroadcastNow
         public readonly string $color,
         public readonly string $username,
         public readonly bool   $isDetonated = false,
+        public readonly ?int   $placedAt = null,
     ) {}
 
     public function broadcastOn(): Channel

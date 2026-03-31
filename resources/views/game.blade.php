@@ -43,17 +43,17 @@
         <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>
         <span id="hud-flags"   class="text-slate-400 opacity-0 hidden md:inline shrink-0"></span>
         <div class="ml-auto flex items-center gap-2 shrink-0">
+            {{-- Score display — hidden until player is registered --}}
+            <span id="hud-score"
+                class="hidden text-lg font-mono text-emerald-400 shrink-0 tabular-nums"
+                title="Lifetime score">
+            </span>
             {{-- Help button --}}
             <button id="btn-help"
                 class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm font-bold"
                 title="How to play">
                 ?
             </button>
-            {{-- Score display — hidden until player is registered --}}
-            <span id="hud-score"
-                class="hidden text-xs font-mono text-emerald-400 shrink-0 tabular-nums"
-                title="Lifetime score">
-            </span>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
                 class="hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
@@ -95,7 +95,8 @@
          class="hidden fixed bottom-15 inset-x-0 flex justify-center pt-2 pointer-events-none z-10">
         <span class="text-xs text-white bg-slate-900/90 px-3 py-1 rounded-md flex items-center gap-2">
             <span id="flag-tooltip-dot" class="inline-block w-2.5 h-2.5 rounded-full shrink-0"></span>
-            🚩 Flagged by <strong id="flag-tooltip-name" class="font-semibold ml-0.5"></strong>
+            <span id="flag-tooltip-label">🚩 Flagged by</span> <strong id="flag-tooltip-name" class="font-semibold ml-0.5"></strong>
+            <span id="flag-tooltip-time" class="text-slate-400 hidden"></span>
         </span>
     </div>
 
