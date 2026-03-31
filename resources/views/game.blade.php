@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="description" content="A large multiplayer online Minesweeper. Join others and sweep the board together!">
     <title>MinesweeperMMO</title>
 
     {{-- OpenGraph / Social --}}
@@ -11,14 +12,17 @@
     <meta property="og:description" content="A large multiplayer online Minesweeper. Join others and sweep the board together!">
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ url('/') }}">
-    <meta property="og:image" content="{{ asset('images/thumb.png') }}">
+    <meta property="og:image" content="{{ asset('images/thumb2.png') }}">
     <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
 
     {{-- Twitter / X card --}}
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="MinesweeperMMO">
     <meta name="twitter:description" content="A large multiplayer online Minesweeper. Join others and sweep the board together!">
-    <meta name="twitter:image" content="{{ asset('images/thumb.png') }}">
+    <meta name="twitter:image" content="{{ asset('images/thumb2.png') }}">
+    <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};</script>
     <style>
