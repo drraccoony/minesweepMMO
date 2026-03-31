@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Player;
+use App\Events\PlayerJoined;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -49,6 +50,8 @@ class PlayerController extends Controller
 
         session(['player_id' => $player->id]);
 
+        broadcast(new PlayerJoined($player->id, $player->username, $player->color));
+
         return response()->json([
             'ok'        => true,
             'player_id' => $player->id,
@@ -75,6 +78,8 @@ class PlayerController extends Controller
         }
 
         session(['player_id' => $player->id]);
+
+        broadcast(new PlayerJoined($player->id, $player->username, $player->color));
 
         return response()->json([
             'ok'        => true,

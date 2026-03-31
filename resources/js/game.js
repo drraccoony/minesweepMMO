@@ -32,6 +32,7 @@ const state = {
     cursors:        new Map(),     // playerId → {cx, cy, color, username, lastSeen}
     isSpectating:   false,         // true after the user chose "Just spectate"
     isFlagMode:     false,         // true when taps flag instead of reveal (mobile toggle)
+    detonatedFlags: new Set(),     // idx of cells that are permanently flagged mine hits
 };
 
 let cursorRefreshTimer = null;
@@ -200,13 +201,14 @@ function drawCursors(cellPx, now) {
 }
 
 function drawCell(cx, cy, cellPx, now) {
-    const idx        = cy * state.width + cx;
-    const sx         = cx * cellPx + pan.x;
-    const sy         = cy * cellPx + pan.y;
-    const isRevealed = state.revealed.has(idx);
-    const isFlagged  = state.flagged.has(idx);
-    const exp        = state.detonations.get(idx);
-    const isDet      = exp && now < exp;
+    const idx             = cy * state.width + cx;
+    const sx              = cx * cellPx + pan.x;
+    const sy              = cy * cellPx + pan.y;
+    const isRevealed      = state.revealed.has(idx);
+    const isFlagged       = state.flagged.has(idx);
+    const isDetonatedFlag = state.detonatedFlags.has(idx);
+    const exp             = state.detonations.get(idx);
+    const isDet           = exp && now < exp;
 
     if (isDet)           ctx.fillStyle = C.detonated;
     else if (isRevealed) ctx.fillStyle = C.revealed;
@@ -215,7 +217,7 @@ function drawCell(cx, cy, cellPx, now) {
     ctx.fillRect(sx, sy, cellPx, cellPx);
 
     // Hover highlight on interactive (non-revealed) cells
-    if (idx === hoverIdx && !isRevealed && !isDet) {
+    if (idx === hoverIdx && !isRevealed && !isDet && !isDetonatedFlag) {
         ctx.fillStyle = 'rgba(255,255,255,0.13)';
         ctx.fillRect(sx, sy, cellPx, cellPx);
     }
@@ -231,7 +233,7 @@ function drawCell(cx, cy, cellPx, now) {
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
 
-    if (isDet) {
+    if (isDet || isDetonatedFlag) {
         ctx.font = `${cellPx * 0.6}px sans-serif`;
         ctx.fillText('💥', cx2, cy2);
     } else if (isFlagged) {
@@ -292,7 +294,7 @@ function renderMinimap() {
                 r = bgR; g = bgG; b = bgB;
             } else {
                 const idx = cellY * state.width + cellX;
-                if (state.detonations.has(idx)) {
+                if (state.detonations.has(idx) || state.detonatedFlags.has(idx)) {
                     r = 239; g = 68; b = 68;
                 } else if (flagRgb.has(idx)) {
                     [r, g, b] = flagRgb.get(idx);
@@ -440,6 +442,7 @@ function clearLocalState() {
     state.revealed.clear();
     state.flagged.clear();
     state.detonations.clear();
+    state.detonatedFlags.clear();
     state.cursors.clear();
     state.myTimeoutUntil = null;
     state.status = 'new';
@@ -460,8 +463,9 @@ async function loadState() {
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
     }
-    for (const [idx, color, username] of data.flagged ?? []) {
+    for (const [idx, color, username, isDetonated] of data.flagged ?? []) {
         state.flagged.set(idx, { color, username });
+        if (isDetonated) state.detonatedFlags.add(idx);
     }
 
     // Restore timeout if still active (e.g. after page refresh)
@@ -530,8 +534,13 @@ function setupEcho() {
             updateHUD();
         })
         .listen('.cell.flagged', (e) => {
-            if (e.flagged) state.flagged.set(e.idx, { color: e.color, username: e.username });
-            else           state.flagged.delete(e.idx);
+            if (e.flagged) {
+                state.flagged.set(e.idx, { color: e.color, username: e.username });
+                if (e.isDetonated) state.detonatedFlags.add(e.idx);
+            } else {
+                state.flagged.delete(e.idx);
+                state.detonatedFlags.delete(e.idx);
+            }
             if (e.playerId && e.playerId !== state.myPlayerId) {
                 const cx = e.idx % state.width;
                 const cy = Math.floor(e.idx / state.width);
@@ -543,10 +552,15 @@ function setupEcho() {
         .listen('.player.timeout', (e) => {
             // Show the detonation flash for everyone
             addDetonation(e.idx);
+            // Feed entry visible to all
+            if (e.username) pushFeed('💥', `${e.username} hit a mine`, e.color || '#ef4444');
             // Only the affected player gets the timeout overlay
             if (e.player_id === state.myPlayerId) {
                 applyTimeout(e.until);
             }
+        })
+        .listen('.player.joined', (e) => {
+            pushFeed('👋', `${e.username} joined`, e.color);
         })
         .listen('.game.reset', (e) => {
             clearLocalState();
@@ -563,6 +577,53 @@ function setupEcho() {
             render();
             updateHUD();
         });
+}
+
+// ─── Action feed ───────────────────────────────────────────────────────────────
+
+const FEED_LIFETIME_MS = 180_000; // 3 minutes
+
+function feedMaxItems() {
+    return window.matchMedia('(max-width: 639px)').matches ? 5 : 10;
+}
+
+function pushFeed(icon, text, color) {
+    const feed = document.getElementById('action-feed');
+    if (!feed) return;
+
+    // Sanitise text to prevent XSS from username values
+    const safe = document.createElement('span');
+    safe.textContent = `${icon} ${text}`;
+
+    const dot = document.createElement('span');
+    const mob = window.matchMedia('(max-width: 639px)').matches;
+    dot.style.cssText = `display:inline-block;width:${mob ? '6px' : '8px'};height:${mob ? '6px' : '8px'};border-radius:50%;flex-shrink:0;background:${color};`;
+
+    const item = document.createElement('div');
+    item.style.cssText = `display:flex;align-items:center;gap:${mob ? '4px' : '6px'};background:rgba(15,23,42,0.82);backdrop-filter:blur(6px);border:1px solid rgba(100,116,139,0.35);border-radius:${mob ? '6px' : '8px'};padding:${mob ? '2px 7px' : '4px 10px'};font-size:${mob ? '9px' : '11px'};font-family:ui-monospace,monospace;color:#e2e8f0;box-shadow:0 1px 4px rgba(0,0,0,0.4);opacity:0;transition:opacity 0.25s;`;
+    item.appendChild(dot);
+    item.appendChild(safe);
+
+    // Newest at top
+    feed.insertBefore(item, feed.firstChild);
+
+    // Trim to limit
+    const max = feedMaxItems();
+    while (feed.children.length > max) {
+        feed.removeChild(feed.lastChild);
+    }
+
+    // Fade in
+    requestAnimationFrame(() => { item.style.opacity = '1'; });
+
+    // Fade out & remove after lifetime
+    const timer = setTimeout(() => {
+        item.style.opacity = '0';
+        setTimeout(() => item.remove(), 280);
+    }, FEED_LIFETIME_MS);
+
+    // If trimmed before its natural expiry, cancel timer
+    item._feedTimer = timer;
 }
 
 // ─── HUD ─────────────────────────────────────────────────────────────────────
@@ -955,7 +1016,12 @@ function setupOnboarding() {
 
 // ─── Input ───────────────────────────────────────────────────────────────────
 
+// Guard against synthetic mouse events that browsers fire after touchend.
+let lastTouchTime = 0;
+function wasRecentTouch() { return Date.now() - lastTouchTime < 500; }
+
 canvas.addEventListener('mousedown', (e) => {
+    if (wasRecentTouch()) return;
     dragStart  = { x: e.clientX, y: e.clientY };
     panStart   = { x: pan.x,    y: pan.y    };
     isDragging = false;
@@ -1018,6 +1084,7 @@ function hideFlagTooltip() {
 }
 
 canvas.addEventListener('mouseup', (e) => {
+    if (wasRecentTouch()) return;
     if (!isDragging) {
         const { x, y } = screenToCell(e.clientX, e.clientY);
         if (cellInBounds(x, y) && e.button === 0) apiReveal(x, y);
@@ -1031,6 +1098,7 @@ canvas.addEventListener('mouseup', (e) => {
 
 canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (wasRecentTouch()) return;
     if (!isDragging) {
         const { x, y } = screenToCell(e.clientX, e.clientY);
         if (cellInBounds(x, y)) apiFlag(x, y);
@@ -1073,6 +1141,7 @@ function setFlagMode(active) {
 }
 
 canvas.addEventListener('touchstart', (e) => {
+    lastTouchTime = Date.now();
     cancelLongPress();
     if (e.touches.length >= 2) {
         // Two or more fingers → pinch; cancel any single-finger tracking

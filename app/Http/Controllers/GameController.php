@@ -40,7 +40,7 @@ class GameController extends Controller
                 ->get()->keyBy('id');
             $flaggedForClient = array_map(function ($p) use ($players) {
                 $player = $players[$p[1]] ?? null;
-                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?'];
+                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool)($p[3] ?? false)];
             }, $rawFlagged);
         }
 
@@ -112,8 +112,11 @@ class GameController extends Controller
                 return ['result' => ['ok' => false, 'reason' => 'already_done'], 'events' => []];
             }
 
-            // Mine hit — handle outside transaction (cache write, broadcast)
+            // Mine hit — flag the cell as a confirmed mine so others can't accidentally trigger it,
+            // then bail from the transaction (timeout is written to cache outside).
             if (array_key_exists($idx, $mineSet)) {
+                $board->flagged = array_merge($board->flagged ?? [], [[$idx, $player->id, time(), true]]);
+                $board->save();
                 return ['result' => ['__mine_hit' => true, 'idx' => $idx], 'events' => []];
             }
 
@@ -143,7 +146,8 @@ class GameController extends Controller
         if ($result['__mine_hit'] ?? false) {
             $until = time() + 180; // 3-minute cooldown
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
-            broadcast(new PlayerTimeout($playerId, $result['idx'], $until));
+            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true));
+            broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
             return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until]);
         }
 
@@ -211,6 +215,10 @@ class GameController extends Controller
                 // Only the flag owner may remove their own flag
                 if ($flaggedPairs[$existingKey][1] !== $playerId) {
                     return ['result' => ['ok' => false, 'reason' => 'not_owner'], 'event' => null];
+                }
+                // Detonated mine flags are permanent — nobody can remove them
+                if (!empty($flaggedPairs[$existingKey][3])) {
+                    return ['result' => ['ok' => false, 'reason' => 'detonated_mine'], 'event' => null];
                 }
                 array_splice($flaggedPairs, $existingKey, 1);
                 $isFlagged = false;

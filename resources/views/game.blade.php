@@ -6,6 +6,11 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>MinesweeperMMO</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <style>
+        @media (max-width: 639px) {
+            .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
+        }
+    </style>
 </head>
 <body class="overflow-hidden bg-slate-900 text-slate-100 select-none">
 
@@ -34,6 +39,13 @@
                 Join
             </button>
         </div>
+    </div>
+
+    {{-- Action feed — top-left, below HUD --}}
+    <div id="action-feed"
+         class="feed fixed left-4 z-10 flex flex-col gap-1 pointer-events-none"
+         style="top: 48px; max-width: min(260px, calc(100vw - 2rem));"
+         aria-live="polite" aria-label="Action feed">
     </div>
 
     {{-- Tip bar --}}
