@@ -44,6 +44,14 @@
             </div>
         @endif
 
+        @if (session('reset_info'))
+            <div class="mb-4 px-4 py-3 rounded-lg bg-amber-900/60 border border-amber-600 text-amber-200 text-sm">
+                Password reset for <strong>{{ session('reset_info.username') }}</strong>.
+                New password: <code class="font-mono tracking-widest text-amber-100 bg-amber-950/60 px-2 py-0.5 rounded">{{ session('reset_info.password') }}</code>
+                — share this with the player, it won't be shown again.
+            </div>
+        @endif
+
         @if ($errors->any())
             <div class="mb-4 px-4 py-3 rounded-lg bg-red-900/60 border border-red-700 text-red-300 text-sm">
                 <ul class="list-disc list-inside space-y-1">
@@ -99,6 +107,55 @@
                     Create New Game
                 </button>
             </form>
+        </div>
+
+        {{-- Players list --}}
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
+            <h2 class="text-lg font-semibold mb-4">Players
+                <span class="ml-2 text-sm font-normal text-slate-400">({{ $players->count() }} total)</span>
+            </h2>
+            @if ($players->isEmpty())
+                <p class="text-slate-500 text-sm">No players yet.</p>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-left text-slate-400 border-b border-slate-700">
+                                <th class="pb-2 pr-3">Color</th>
+                                <th class="pb-2 pr-3">Username</th>
+                                <th class="pb-2 pr-3 text-right">Flags</th>
+                                <th class="pb-2 pr-3">Joined</th>
+                                <th class="pb-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-700/60">
+                            @foreach ($players as $player)
+                                <tr class="hover:bg-slate-700/30">
+                                    <td class="py-2 pr-3">
+                                        <span class="inline-block w-4 h-4 rounded-full border border-slate-600"
+                                              style="background:{{ $player->color }}"></span>
+                                    </td>
+                                    <td class="py-2 pr-3 font-medium text-slate-100">{{ $player->username }}</td>
+                                    <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ $flagCounts[$player->id] ?? 0 }}</td>
+                                    <td class="py-2 pr-3 text-slate-400">{{ $player->created_at->diffForHumans() }}</td>
+                                    <td class="py-2">
+                                        <form method="POST" action="{{ route('admin.reset-password') }}"
+                                              onsubmit="return confirm('Reset password for {{ addslashes($player->username) }}?')">
+                                            @csrf
+                                            <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                            <button type="submit"
+                                                    class="px-2 py-0.5 rounded text-xs bg-amber-700 hover:bg-amber-600
+                                                           active:bg-amber-800 text-white font-semibold transition">
+                                                Reset pw
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </div>
 
         <form method="POST" action="{{ route('admin.logout') }}" class="text-center">

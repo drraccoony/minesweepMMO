@@ -17,4 +17,5 @@ Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
 Route::get('/admin',          [AdminController::class, 'index'])->name('admin');
 Route::post('/admin/login',   [AdminController::class, 'login'])->name('admin.login');
 Route::post('/admin/logout',  [AdminController::class, 'logout'])->name('admin.logout');
-Route::post('/admin/new-game',[AdminController::class, 'newGame'])->name('admin.new-game');
+Route::post('/admin/new-game',       [AdminController::class, 'newGame'])->name('admin.new-game');
+Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.reset-password');

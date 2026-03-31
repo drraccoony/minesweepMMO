@@ -16,8 +16,8 @@
     <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-3 px-4 py-2 bg-slate-900/80 backdrop-blur border-b border-slate-700 text-sm font-mono z-10">
         <span class="font-bold text-base text-emerald-400 shrink-0">MinesweepOnline</span>
         <span id="hud-status"  class="text-slate-300 truncate">Loading…</span>
-        <span id="hud-cells"   class="text-slate-400 hidden sm:inline shrink-0"></span>
-        <span id="hud-flags"   class="text-slate-400 hidden md:inline shrink-0"></span>
+        <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>
+        <span id="hud-flags"   class="text-slate-400 opacity-0 hidden md:inline shrink-0"></span>
         <div class="ml-auto flex items-center gap-2 shrink-0">
             <button id="hud-reset"
                 class="hidden px-3 py-1 rounded bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-semibold transition text-xs">

@@ -29,7 +29,27 @@ const state = {
     myTimeoutUntil: null,          // Unix seconds — null when not timed out
     myPlayerName:   null,          // display username
     myPlayerColor:  '#3b82f6',     // player's chosen colour
+    cursors:        new Map(),     // playerId → {cx, cy, color, username, lastSeen}
 };
+
+let cursorRefreshTimer = null;
+
+function recordCursor(playerId, cx, cy, color, username) {
+    state.cursors.set(playerId, { cx, cy, color, username, lastSeen: Date.now() });
+    // Refresh render every second while any cursor is active, to expire them on time
+    if (!cursorRefreshTimer) {
+        cursorRefreshTimer = setInterval(() => {
+            const now = Date.now();
+            let any = false;
+            for (const [id, c] of state.cursors) {
+                if (now - c.lastSeen > 10_000) state.cursors.delete(id);
+                else any = true;
+            }
+            if (!any) { clearInterval(cursorRefreshTimer); cursorRefreshTimer = null; }
+            render();
+        }, 1_000);
+    }
+}
 
 // ─── Canvas / viewport ───────────────────────────────────────────────────────
 
@@ -147,7 +167,34 @@ function render() {
             drawCell(cx, cy, cellPx, now);
         }
     }
+    drawCursors(cellPx, now);
     renderMinimap();
+}
+
+function drawCursors(cellPx, now) {
+    for (const [, c] of state.cursors) {
+        if (now - c.lastSeen > 10_000) continue;
+        const sx = c.cx * cellPx + pan.x;
+        const sy = c.cy * cellPx + pan.y;
+        if (sx + cellPx < 0 || sx > canvas.width || sy + cellPx < 0 || sy > canvas.height) continue;
+        // Colored ring around the cell
+        ctx.strokeStyle = c.color;
+        ctx.lineWidth = Math.max(2, cellPx * 0.07);
+        ctx.strokeRect(sx + 1, sy + 1, cellPx - 2, cellPx - 2);
+        // Username label above the cell
+        if (cellPx >= 8) {
+            const fontSize = Math.max(10, Math.min(13, cellPx * 0.38));
+            ctx.font = `bold ${fontSize}px sans-serif`;
+            const tw = ctx.measureText(c.username).width;
+            const lh = fontSize + 4;
+            ctx.fillStyle = 'rgba(0,0,0,0.65)';
+            ctx.fillRect(sx, sy - lh, tw + 6, lh);
+            ctx.fillStyle = c.color;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(c.username, sx + 3, sy - lh / 2);
+        }
+    }
 }
 
 function drawCell(cx, cy, cellPx, now) {
@@ -387,6 +434,7 @@ function clearLocalState() {
     state.revealed.clear();
     state.flagged.clear();
     state.detonations.clear();
+    state.cursors.clear();
     state.myTimeoutUntil = null;
     state.status = 'new';
     hideTimeoutOverlay();
@@ -461,12 +509,20 @@ function setupEcho() {
             if (e.status === 'won') {
                 showOverlay('🎉 Board Cleared!', 'You all did it!', true);
             }
+            if (e.playerId && e.playerId !== state.myPlayerId) {
+                recordCursor(e.playerId, e.ox, e.oy, e.color, e.username);
+            }
             render();
             updateHUD();
         })
         .listen('.cell.flagged', (e) => {
             if (e.flagged) state.flagged.set(e.idx, { color: e.color, username: e.username });
             else           state.flagged.delete(e.idx);
+            if (e.playerId && e.playerId !== state.myPlayerId) {
+                const cx = e.idx % state.width;
+                const cy = Math.floor(e.idx / state.width);
+                recordCursor(e.playerId, cx, cy, e.color, e.username);
+            }
             render();
             updateHUD();
         })
@@ -480,6 +536,7 @@ function setupEcho() {
         })
         .listen('.game.reset', (e) => {
             clearLocalState();
+            state.cursors.clear();
             localStorage.removeItem(VP_KEY);
             state.width     = e.width     ?? state.width;
             state.height    = e.height    ?? state.height;

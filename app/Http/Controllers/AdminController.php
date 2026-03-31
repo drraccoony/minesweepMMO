@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Events\GameReset;
 use App\Models\GameBoard;
+use App\Models\Player;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
 
 class AdminController extends Controller
@@ -15,7 +17,19 @@ class AdminController extends Controller
 
     public function index(): View
     {
-        return view('admin', ['authed' => session(self::SESSION_KEY, false)]);
+        $authed  = session(self::SESSION_KEY, false);
+        $players = collect();
+        $flagCounts = [];
+        if ($authed) {
+            $players = Player::orderBy('created_at', 'desc')->get();
+            $board   = GameBoard::current();
+            foreach ($board->flagged ?? [] as $entry) {
+                if (is_array($entry) && isset($entry[1])) {
+                    $flagCounts[$entry[1]] = ($flagCounts[$entry[1]] ?? 0) + 1;
+                }
+            }
+        }
+        return view('admin', ['authed' => $authed, 'players' => $players, 'flagCounts' => $flagCounts]);
     }
 
     public function login(Request $request): RedirectResponse
@@ -66,5 +80,24 @@ class AdminController extends Controller
 
         return redirect()->route('admin')->with('success',
             "New {$width}×{$height} game created with {$mineCount} mines.");
+    }
+
+    public function resetPassword(Request $request): RedirectResponse
+    {
+        if (!session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $plain  = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+        $player->password = Hash::make($plain);
+        $player->save();
+
+        return redirect()->route('admin')->with('reset_info', [
+            'username' => $player->username,
+            'password' => $plain,
+        ]);
     }
 }

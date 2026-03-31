@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\CellFlagged;
 use App\Events\CellsRevealed;
+use App\Jobs\AutoUnflagCell;
 use App\Events\GameReset;
 use App\Events\PlayerTimeout;
 use App\Models\GameBoard;
@@ -77,8 +78,13 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
 
+        $player = Player::find($playerId);
+        if (!$player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player']);
+        }
+
         // ── DB transaction: board reads/writes only, no external I/O ─────────
-        ['result' => $result, 'events' => $events] = DB::transaction(function () use ($x, $y) {
+        ['result' => $result, 'events' => $events] = DB::transaction(function () use ($x, $y, $player) {
             $board = GameBoard::lockForUpdate()->firstOrFail();
 
             if ($board->status === 'won') {
@@ -122,7 +128,7 @@ class GameController extends Controller
             $events = [];
             foreach ($chunks as $i => $chunk) {
                 $isLast   = ($i === count($chunks) - 1);
-                $events[] = new CellsRevealed($chunk, $isLast ? $board->status : 'playing');
+                $events[] = new CellsRevealed($chunk, $isLast ? $board->status : 'playing', $player->id, $player->color, $player->username, $x, $y);
             }
 
             return [
@@ -200,7 +206,8 @@ class GameController extends Controller
                 array_splice($flaggedPairs, $existingKey, 1);
                 $isFlagged = false;
             } else {
-                $flaggedPairs[] = [$idx, $playerId];
+                $placedAt = time();
+                $flaggedPairs[] = [$idx, $playerId, $placedAt];
                 $isFlagged = true;
             }
             $board->flagged = $flaggedPairs;
@@ -209,13 +216,19 @@ class GameController extends Controller
             $color    = $isFlagged ? $player->color    : '';
             $username = $isFlagged ? $player->username  : '';
             return [
-                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username],
+                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username, 'placedAt' => $isFlagged ? $placedAt : null],
                 'event'  => new CellFlagged($idx, $isFlagged, $playerId, $color, $username),
             ];
         });
 
         if ($result['ok'] && $event) {
             broadcast($event);
+        }
+
+        // Schedule auto-removal of bad flags after 10 minutes
+        if ($result['ok'] && ($result['flagged'] ?? false) && isset($result['placedAt'])) {
+            AutoUnflagCell::dispatch($result['idx'], $playerId, $result['placedAt'])
+                ->delay(now()->addMinutes(10));
         }
 
         return response()->json($result);
