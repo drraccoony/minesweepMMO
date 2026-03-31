@@ -30,6 +30,7 @@ const state = {
     myPlayerName:   null,          // display username
     myPlayerColor:  '#3b82f6',     // player's chosen colour
     cursors:        new Map(),     // playerId → {cx, cy, color, username, lastSeen}
+    isSpectating:   false,         // true after the user chose "Just spectate"
 };
 
 let cursorRefreshTimer = null;
@@ -378,7 +379,11 @@ async function apiFlag(x, y) {
     if (state.status === 'won') return;
     if (isTimedOut()) return;
     const data = await apiPost(`/game/flag/${x}/${y}`);
-    if (!data.ok) return;
+    if (!data.ok) {
+        if (data.reason === 'rate_limited') showToast('⚠️ Flagging too fast — slow down!!');
+        else if (data.reason === 'flag_limit') showToast('🚩 Flag limit reached (max 60)');
+        return;
+    }
     if (data.flagged) state.flagged.set(data.idx, { color: data.color, username: data.username });
     else              state.flagged.delete(data.idx);
     render();
@@ -480,8 +485,11 @@ async function loadState() {
     render();
 
     if (!data.player_id) {
-        // Not registered — show onboarding; pre-select "Returning" tab if we
-        // have saved credentials (e.g. server session expired).
+        // Not registered — show onboarding unless they chose to spectate.
+        if (state.isSpectating) {
+            updateHUD();
+            return; // stay in spectator mode, don't flash onboarding again
+        }
         const saved = loadPlayerLocal();
         showOnboarding(saved ? 'return' : 'new');
         return;
@@ -493,6 +501,11 @@ async function loadState() {
 
     updateHUD();
     updatePlayerHUD();
+
+    // If they previously clicked "Just spectate", clear that flag now that
+    // they're a proper registered player.
+    state.isSpectating = false;
+    document.getElementById('btn-join-from-spectate')?.classList.add('hidden');
 }
 
 // ─── WebSocket listeners ─────────────────────────────────────────────────────
@@ -566,6 +579,22 @@ function updateHUD() {
         `${state.revealed.size.toLocaleString()} / ${safeTotal.toLocaleString()} cells`;
     document.getElementById('hud-flags').textContent =
         `🚩 ${state.flagged.size} / ${state.mineCount.toLocaleString()} mines`;
+}
+
+// ─── Toast notification ──────────────────────────────────────────────────────
+
+let toastTimer = null;
+
+function showToast(message, durationMs = 3000) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove('hidden', 'opacity-0');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+        toastTimer = null;
+    }, durationMs);
 }
 
 // ─── Win / general overlay ───────────────────────────────────────────────────
@@ -874,6 +903,34 @@ function setupOnboarding() {
 
     document.getElementById('input-return-password').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') document.getElementById('btn-rejoin').click();
+    });
+
+    // Spectate button — close modal, watch without joining
+    document.getElementById('btn-spectate').addEventListener('click', () => {
+        state.isSpectating = true;
+        hideOnboarding();
+        document.getElementById('btn-join-from-spectate')?.classList.remove('hidden');
+        updateHUD();
+    });
+
+    // Join button in HUD (shown only while spectating)
+    document.getElementById('btn-join-from-spectate')?.addEventListener('click', () => {
+        const saved = loadPlayerLocal();
+        showOnboarding(saved ? 'return' : 'new');
+    });
+
+    // Spectate button — close modal, watch without joining
+    document.getElementById('btn-spectate').addEventListener('click', () => {
+        state.isSpectating = true;
+        hideOnboarding();
+        document.getElementById('btn-join-from-spectate')?.classList.remove('hidden');
+        updateHUD();
+    });
+
+    // Join button in HUD (shown only while spectating)
+    document.getElementById('btn-join-from-spectate')?.addEventListener('click', () => {
+        const saved = loadPlayerLocal();
+        showOnboarding(saved ? 'return' : 'new');
     });
 
     // Avatar button toggles profile panel

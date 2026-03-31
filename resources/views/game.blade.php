@@ -29,6 +29,10 @@
                 title="Your profile">
                 ?
             </button>
+            <button id="btn-join-from-spectate"
+                class="hidden px-3 py-1 rounded bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-semibold transition text-xs">
+                Join
+            </button>
         </div>
     </div>
 
@@ -71,7 +75,7 @@
         <form id="mm-goto-form"
               class="mt-1 bg-slate-900/85 border border-slate-700 rounded px-2 py-1 flex items-center gap-1"
               onsubmit="return false;">
-            <span class="text-slate-500 shrink-0">→</span>
+            <span class="text-slate-500 shrink-0"></span>
             <input id="mm-goto-x" type="number" placeholder="X"
                    class="w-16 bg-slate-800 border border-slate-600 rounded px-1 py-0.5 text-white text-xs
                           focus:outline-none focus:border-emerald-500"
@@ -98,6 +102,11 @@
                 New Game
             </button>
         </div>
+    </div>
+
+    {{-- Toast notification --}}
+    <div id="toast"
+         class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-800 border border-slate-600 text-slate-200 text-sm font-medium rounded-xl shadow-2xl px-5 py-3 pointer-events-none transition-opacity duration-300">
     </div>
 
     {{-- Timeout overlay --}}
@@ -137,13 +146,13 @@
 
     {{-- ─── Onboarding modal ─────────────────────────────────────────────────── --}}
     <div id="onboarding"
-         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/30 backdrop-blur-xs">
         <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
 
             {{-- Header --}}
             <div class="px-6 pt-6 pb-4">
                 <h2 class="text-2xl font-bold text-white mb-1">Join MinesweeperMMO</h2>
-                <p class="text-slate-400 text-sm">Play together on a 200×100 shared board</p>
+                <p class="text-slate-400 text-sm">Play together on a massive shared board</p>
             </div>
 
             {{-- Tabs --}}
@@ -159,7 +168,7 @@
             </div>
 
             {{-- New player form --}}
-            <div id="form-new" class="px-6 py-5 space-y-4">
+            <div id="form-new" class="px-6 pt-5 pb-2 space-y-4">
                 <div>
                     <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Username</label>
                     <input id="input-username" type="text" maxlength="30" placeholder="MineSnail51"
@@ -181,7 +190,7 @@
             </div>
 
             {{-- Returning player form --}}
-            <div id="form-return" class="hidden px-6 py-5 space-y-4">
+            <div id="form-return" class="hidden px-6 pb-2 pt-5 space-y-4">
                 <div>
                     <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Username</label>
                     <input id="input-return-username" type="text" maxlength="30" placeholder="Your username"
@@ -198,6 +207,14 @@
                 <button id="btn-rejoin"
                     class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
                     Rejoin Game
+                </button>
+            </div>
+
+            {{-- Spectate link --}}
+            <div class="px-6 pb-6 text-center">
+                <button id="btn-spectate"
+                    class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+                    Just spectate
                 </button>
             </div>
 

@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 
 class GameController extends Controller
 {
@@ -168,6 +169,14 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
 
+        // Rate-limit: max 15 flag actions per 30 seconds
+        $rateLimitKey = "minesweeper:flag-rate:{$playerId}";
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 15)) {
+            $retryAfter = RateLimiter::availableIn($rateLimitKey);
+            return response()->json(['ok' => false, 'reason' => 'rate_limited', 'retry_after' => $retryAfter]);
+        }
+        RateLimiter::hit($rateLimitKey, 30);
+
         $player = Player::find($playerId);
         if (!$player) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
@@ -206,6 +215,12 @@ class GameController extends Controller
                 array_splice($flaggedPairs, $existingKey, 1);
                 $isFlagged = false;
             } else {
+                // Cap: max active flags per player (GAME_FLAG_LIMIT in .env)
+                $flagLimit = config('game.flag_limit');
+                $playerFlagCount = count(array_filter($flaggedPairs, fn($e) => $e[1] === $playerId));
+                if ($playerFlagCount >= $flagLimit) {
+                    return ['result' => ['ok' => false, 'reason' => 'flag_limit'], 'event' => null];
+                }
                 $placedAt = time();
                 $flaggedPairs[] = [$idx, $playerId, $placedAt];
                 $isFlagged = true;
