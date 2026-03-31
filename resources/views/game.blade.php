@@ -46,5 +46,17 @@
         </div>
     </div>
 
+    {{-- Timeout overlay (only visible to the timed-out player) --}}
+    <div id="timeout-overlay"
+         class="hidden fixed inset-0 flex items-center justify-center z-20 pointer-events-none">
+        <div class="bg-red-950 border-2 border-red-500 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">
+            <div class="text-5xl mb-3">💥</div>
+            <h1 class="text-2xl font-bold text-red-300 mb-1">You hit a mine!</h1>
+            <p class="text-slate-400 text-sm mb-4">Timeout — the board keeps going for everyone else.</p>
+            <p id="timeout-countdown" class="text-6xl font-mono font-bold text-red-400 tabular-nums"></p>
+            <p class="text-slate-500 text-xs mt-3">You can play again when the timer reaches 0:00</p>
+        </div>
+    </div>
+
 </body>
 </html>

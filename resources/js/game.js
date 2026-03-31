@@ -18,19 +18,20 @@ window.Echo = new Echo({
 // ─── Game state ───────────────────────────────────────────────────────────────
 
 const state = {
-    width:     200,
-    height:    100,
-    mineCount: 3600,
-    status:    'new',              // new | playing | won | lost
-    revealed:  new Map(),          // idx → adjacentCount (0–8)
-    flagged:   new Set(),          // idx
-    mines:     new Set(),          // idx  (only populated after game.over)
-    detonated: -1,                 // idx of triggered mine
+    width:          200,
+    height:         100,
+    mineCount:      3600,
+    status:         'new',         // new | playing | won
+    revealed:       new Map(),     // idx → adjacentCount (0–8)
+    flagged:        new Set(),     // idx
+    detonations:    new Map(),     // idx → expiry timestamp ms  (flash effects)
+    myPlayerId:     null,          // assigned by server on state load
+    myTimeoutUntil: null,          // Unix seconds — null when not timed out
 };
 
 // ─── Canvas / viewport ───────────────────────────────────────────────────────
 
-const CELL      = 32;              // base cell size in world-pixels
+const CELL      = 32;
 const canvas    = document.getElementById('game-canvas');
 const ctx       = canvas.getContext('2d');
 
@@ -43,28 +44,27 @@ let panStart    = null;
 // ─── Colours ─────────────────────────────────────────────────────────────────
 
 const C = {
-    bg:           '#0f172a',
-    unrevealed:   '#334155',
-    unrevBorder:  '#475569',
-    revealed:     '#e2e8f0',
-    revBorder:    '#cbd5e0',
-    flagBg:       '#7f1d1d',
-    mineBg:       '#1e293b',
-    detonatedBg:  '#ef4444',
+    bg:          '#0f172a',
+    unrevealed:  '#334155',
+    unrevBorder: '#475569',
+    revealed:    '#e2e8f0',
+    revBorder:   '#cbd5e0',
+    flagBg:      '#7f1d1d',
+    detonated:   '#ef4444',
     numbers: [
-        null,           // 0 = blank
-        '#2563eb',      // 1 blue
-        '#16a34a',      // 2 green
-        '#dc2626',      // 3 red
-        '#7c3aed',      // 4 purple
-        '#9a3412',      // 5 brown
-        '#0891b2',      // 6 cyan
-        '#0f172a',      // 7 black
-        '#64748b',      // 8 gray
+        null,
+        '#2563eb',  // 1
+        '#16a34a',  // 2
+        '#dc2626',  // 3
+        '#7c3aed',  // 4
+        '#9a3412',  // 5
+        '#0891b2',  // 6
+        '#0f172a',  // 7
+        '#64748b',  // 8
     ],
 };
 
-// ─── Coordinate helpers ───────────────────────────────────────────────────────
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function screenToCell(sx, sy) {
     return {
@@ -77,7 +77,11 @@ function cellInBounds(x, y) {
     return x >= 0 && x < state.width && y >= 0 && y < state.height;
 }
 
-// ─── Rendering ───────────────────────────────────────────────────────────────
+function isTimedOut() {
+    return state.myTimeoutUntil !== null && state.myTimeoutUntil > Date.now() / 1000;
+}
+
+// ─── Render ──────────────────────────────────────────────────────────────────
 
 function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -85,71 +89,66 @@ function render() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const cellPx = CELL * zoom;
-
-    // Viewport culling
     const x0 = Math.max(0, Math.floor(-pan.x / cellPx));
     const y0 = Math.max(0, Math.floor(-pan.y / cellPx));
     const x1 = Math.min(state.width  - 1, Math.ceil((canvas.width  - pan.x) / cellPx));
     const y1 = Math.min(state.height - 1, Math.ceil((canvas.height - pan.y) / cellPx));
 
+    const now = Date.now();
+
     if (cellPx < 2) {
-        // Extreme zoom-out: draw a density dot per cell
         for (let cy = y0; cy <= y1; cy++) {
             for (let cx = x0; cx <= x1; cx++) {
                 const idx = cy * state.width + cx;
                 const sx  = cx * cellPx + pan.x;
                 const sy  = cy * cellPx + pan.y;
-                if (state.mines.has(idx))            ctx.fillStyle = '#ef4444';
-                else if (state.revealed.has(idx))    ctx.fillStyle = '#94a3b8';
-                else if (state.flagged.has(idx))     ctx.fillStyle = '#f97316';
-                else                                  ctx.fillStyle = C.unrevealed;
+                const exp = state.detonations.get(idx);
+                if (exp && now < exp)             ctx.fillStyle = C.detonated;
+                else if (state.revealed.has(idx)) ctx.fillStyle = '#94a3b8';
+                else if (state.flagged.has(idx))  ctx.fillStyle = '#f97316';
+                else                              ctx.fillStyle = C.unrevealed;
                 ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
             }
         }
         return;
     }
 
-    // Normal cell drawing
     for (let cy = y0; cy <= y1; cy++) {
         for (let cx = x0; cx <= x1; cx++) {
-            drawCell(cx, cy, cellPx);
+            drawCell(cx, cy, cellPx, now);
         }
     }
 }
 
-function drawCell(cx, cy, cellPx) {
+function drawCell(cx, cy, cellPx, now) {
     const idx        = cy * state.width + cx;
     const sx         = cx * cellPx + pan.x;
     const sy         = cy * cellPx + pan.y;
     const isRevealed = state.revealed.has(idx);
     const isFlagged  = state.flagged.has(idx);
-    const isMine     = state.mines.has(idx);
-    const isDet      = state.detonated === idx;
+    const exp        = state.detonations.get(idx);
+    const isDet      = exp && now < exp;
 
-    // ── Background
-    if (isDet)           ctx.fillStyle = C.detonatedBg;
-    else if (isMine)     ctx.fillStyle = C.mineBg;
+    if (isDet)           ctx.fillStyle = C.detonated;
     else if (isRevealed) ctx.fillStyle = C.revealed;
     else if (isFlagged)  ctx.fillStyle = C.flagBg;
-    else                  ctx.fillStyle = C.unrevealed;
+    else                 ctx.fillStyle = C.unrevealed;
     ctx.fillRect(sx, sy, cellPx, cellPx);
 
-    // ── Border
     ctx.strokeStyle = isRevealed ? C.revBorder : C.unrevBorder;
     ctx.lineWidth   = Math.max(0.5, cellPx * 0.03);
     ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
 
-    if (cellPx < 8) return; // too small for text content
+    if (cellPx < 8) return;
 
     const cx2 = sx + cellPx * 0.5;
     const cy2 = sy + cellPx * 0.5;
-
     ctx.textAlign    = 'center';
     ctx.textBaseline = 'middle';
 
-    if (isMine || isDet) {
+    if (isDet) {
         ctx.font = `${cellPx * 0.6}px sans-serif`;
-        ctx.fillText('💣', cx2, cy2);
+        ctx.fillText('💥', cx2, cy2);
     } else if (isFlagged) {
         ctx.font = `${cellPx * 0.6}px sans-serif`;
         ctx.fillText('🚩', cx2, cy2);
@@ -181,71 +180,85 @@ async function apiPost(url) {
 }
 
 async function apiReveal(x, y) {
-    if (state.status !== 'playing' && state.status !== 'new') return;
+    if (state.status === 'won') return;
+    if (isTimedOut()) return;
     const idx = y * state.width + x;
-    if (state.revealed.has(idx) || state.flagged.has(idx))   return;
+    if (state.revealed.has(idx) || state.flagged.has(idx)) return;
 
     const data = await apiPost(`/game/reveal/${x}/${y}`);
-    if (!data.ok) return;
-
+    if (!data.ok) {
+        // Mine hit (reason: 'mine') or server-enforced timeout rejection
+        if (data.reason === 'mine' || data.reason === 'timeout') {
+            applyTimeout(data.until);
+        }
+        return;
+    }
     applyReveal(data);
 }
 
 async function apiFlag(x, y) {
-    if (state.status !== 'playing' && state.status !== 'new') return;
+    if (state.status === 'won') return;
+    if (isTimedOut()) return;
     const data = await apiPost(`/game/flag/${x}/${y}`);
     if (!data.ok) return;
-
     if (data.flagged) state.flagged.add(data.idx);
     else              state.flagged.delete(data.idx);
-
     render();
     updateHUD();
 }
 
 async function apiReset() {
     await apiPost('/game/reset');
-    // GameReset broadcast will clear state for everyone, including ourselves.
+    // game.reset broadcast resets state for all players, including this one
 }
 
-// ─── State helpers ────────────────────────────────────────────────────────────
+// ─── State mutation ───────────────────────────────────────────────────────────
 
 function applyReveal(data) {
     if (Array.isArray(data.cells)) {
         for (const [idx, count] of data.cells) {
             state.revealed.set(idx, count);
-            state.flagged.delete(idx); // remove flag if cell is now revealed
+            state.flagged.delete(idx);
         }
     }
     state.status = data.status ?? state.status;
-
-    if (data.status === 'lost') {
-        applyGameOver(data.mines ?? [], data.detonated ?? -1);
-        return;
-    }
     if (data.status === 'won') {
         showOverlay('🎉 Board Cleared!', 'You and your team cleared every mine!', true);
     }
-
     render();
     updateHUD();
 }
 
-function applyGameOver(mines, detonated) {
-    for (const idx of mines)  state.mines.add(idx);
-    state.detonated = detonated;
-    state.status    = 'lost';
+/**
+ * Apply a timeout to this player. Shows the countdown overlay.
+ * Safe to call multiple times — idempotent (picks the latest expiry).
+ */
+function applyTimeout(until) {
+    if (state.myTimeoutUntil && until <= state.myTimeoutUntil) return;
+    state.myTimeoutUntil = until;
+    showTimeoutOverlay(until);
+}
+
+/**
+ * Show a 💥 flash on a cell for 4 seconds, visible to all players.
+ */
+function addDetonation(idx) {
+    const expiry = Date.now() + 4000;
+    state.detonations.set(idx, expiry);
+    setTimeout(() => {
+        state.detonations.delete(idx);
+        render();
+    }, 4100);
     render();
-    updateHUD();
-    showOverlay('💥 BOOM!', 'Someone hit a mine! Click "New Game" to play again.', true);
 }
 
 function clearLocalState() {
     state.revealed.clear();
     state.flagged.clear();
-    state.mines.clear();
-    state.detonated = -1;
-    state.status    = 'new';
+    state.detonations.clear();
+    state.myTimeoutUntil = null;
+    state.status = 'new';
+    hideTimeoutOverlay();
 }
 
 async function loadState() {
@@ -253,10 +266,11 @@ async function loadState() {
     const data = await res.json();
 
     clearLocalState();
-    state.width     = data.width;
-    state.height    = data.height;
-    state.mineCount = data.mine_count;
-    state.status    = data.status;
+    state.width         = data.width;
+    state.height        = data.height;
+    state.mineCount     = data.mine_count;
+    state.status        = data.status;
+    state.myPlayerId    = data.player_id ?? null;
 
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
@@ -264,17 +278,17 @@ async function loadState() {
     for (const idx of data.flagged ?? []) {
         state.flagged.add(idx);
     }
-    if (data.mines) {
-        for (const idx of data.mines) state.mines.add(idx);
+
+    // Restore timeout if still active (e.g. after page refresh)
+    if (data.timeout_until && data.timeout_until > Date.now() / 1000) {
+        state.myTimeoutUntil = data.timeout_until;
+        showTimeoutOverlay(data.timeout_until);
     }
 
-    // Centre viewport on the board
     pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
     pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
 
-    if (data.status === 'lost') {
-        showOverlay('💥 BOOM!', 'A mine was triggered. Start a new game?', true);
-    } else if (data.status === 'won') {
+    if (data.status === 'won') {
         showOverlay('🎉 Board Cleared!', 'All mines have been identified!', true);
     } else {
         hideOverlay();
@@ -307,8 +321,13 @@ function setupEcho() {
             render();
             updateHUD();
         })
-        .listen('.game.over', (e) => {
-            applyGameOver(e.mines ?? [], e.detonated ?? -1);
+        .listen('.player.timeout', (e) => {
+            // Show the detonation flash for everyone
+            addDetonation(e.idx);
+            // Only the affected player gets the timeout overlay
+            if (e.player_id === state.myPlayerId) {
+                applyTimeout(e.until);
+            }
         })
         .listen('.game.reset', (e) => {
             clearLocalState();
@@ -324,27 +343,21 @@ function setupEcho() {
 // ─── HUD ─────────────────────────────────────────────────────────────────────
 
 function updateHUD() {
-    const safeTotal   = state.width * state.height - state.mineCount;
-    const flagCount   = state.flagged.size;
-    const revCount    = state.revealed.size;
-    const statusLabels = {
+    const safeTotal = state.width * state.height - state.mineCount;
+    const labels    = {
         new:     '⏳ Waiting for first click…',
         playing: '🎮 Playing',
         won:     '🎉 Board Cleared!',
-        lost:    '💥 Game Over',
     };
-
     document.getElementById('hud-status').textContent =
-        statusLabels[state.status] ?? state.status;
-
+        labels[state.status] ?? state.status;
     document.getElementById('hud-cells').textContent =
-        `${revCount.toLocaleString()} / ${safeTotal.toLocaleString()} cells`;
-
+        `${state.revealed.size.toLocaleString()} / ${safeTotal.toLocaleString()} cells`;
     document.getElementById('hud-flags').textContent =
-        `🚩 ${flagCount} / ${state.mineCount.toLocaleString()} mines`;
+        `🚩 ${state.flagged.size} / ${state.mineCount.toLocaleString()} mines`;
 }
 
-// ─── Overlay ─────────────────────────────────────────────────────────────────
+// ─── Win / general overlay ───────────────────────────────────────────────────
 
 function showOverlay(title, sub, showReset) {
     document.getElementById('overlay-title').textContent   = title;
@@ -357,11 +370,47 @@ function hideOverlay() {
     document.getElementById('overlay').classList.add('hidden');
 }
 
+// ─── Timeout overlay with countdown ─────────────────────────────────────────
+
+let countdownInterval = null;
+
+function showTimeoutOverlay(until) {
+    if (countdownInterval) clearInterval(countdownInterval);
+
+    document.getElementById('timeout-overlay').classList.remove('hidden');
+
+    function tick() {
+        const secs = Math.max(0, Math.ceil(until - Date.now() / 1000));
+        const m    = Math.floor(secs / 60);
+        const s    = secs % 60;
+        document.getElementById('timeout-countdown').textContent =
+            `${m}:${String(s).padStart(2, '0')}`;
+
+        if (secs <= 0) {
+            clearInterval(countdownInterval);
+            countdownInterval        = null;
+            state.myTimeoutUntil     = null;
+            hideTimeoutOverlay();
+        }
+    }
+
+    tick();
+    countdownInterval = setInterval(tick, 500);
+}
+
+function hideTimeoutOverlay() {
+    if (countdownInterval) {
+        clearInterval(countdownInterval);
+        countdownInterval = null;
+    }
+    document.getElementById('timeout-overlay').classList.add('hidden');
+}
+
 // ─── Input ───────────────────────────────────────────────────────────────────
 
 canvas.addEventListener('mousedown', (e) => {
-    dragStart = { x: e.clientX, y: e.clientY };
-    panStart  = { x: pan.x,    y: pan.y    };
+    dragStart  = { x: e.clientX, y: e.clientY };
+    panStart   = { x: pan.x,    y: pan.y    };
     isDragging = false;
 });
 
@@ -380,9 +429,7 @@ canvas.addEventListener('mousemove', (e) => {
 canvas.addEventListener('mouseup', (e) => {
     if (!isDragging) {
         const { x, y } = screenToCell(e.clientX, e.clientY);
-        if (cellInBounds(x, y)) {
-            if (e.button === 0) apiReveal(x, y);
-        }
+        if (cellInBounds(x, y) && e.button === 0) apiReveal(x, y);
     }
     isDragging = false;
     dragStart  = null;
@@ -426,9 +473,9 @@ canvas.addEventListener('touchmove', (e) => {
     e.preventDefault();
     if (e.touches.length === 2) {
         const [t1, t2] = e.touches;
-        const dist     = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
-        const midX     = (t1.clientX + t2.clientX) / 2;
-        const midY     = (t1.clientY + t2.clientY) / 2;
+        const dist  = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        const midX  = (t1.clientX + t2.clientX) / 2;
+        const midY  = (t1.clientY + t2.clientY) / 2;
         if (lastTouchDist) {
             const factor  = dist / lastTouchDist;
             const newZoom = Math.min(10, Math.max(0.04, zoom * factor));
@@ -452,8 +499,8 @@ canvas.addEventListener('touchmove', (e) => {
 
 canvas.addEventListener('touchend', (e) => {
     if (e.changedTouches.length === 1 && !isDragging) {
-        const t      = e.changedTouches[0];
-        const { x, y } = screenToCell(t.clientX, t.clientY);
+        const t         = e.changedTouches[0];
+        const { x, y }  = screenToCell(t.clientX, t.clientY);
         if (cellInBounds(x, y)) apiReveal(x, y);
     }
     lastTouchDist = null;
@@ -462,7 +509,7 @@ canvas.addEventListener('touchend', (e) => {
     panStart      = null;
 });
 
-// ─── Buttons ──────────────────────────────────────────────────────────────────
+// ─── Buttons ─────────────────────────────────────────────────────────────────
 
 document.getElementById('hud-reset').addEventListener('click', apiReset);
 
@@ -471,7 +518,7 @@ document.getElementById('overlay-reset').addEventListener('click', () => {
     apiReset();
 });
 
-// ─── Resize ───────────────────────────────────────────────────────────────────
+// ─── Resize ──────────────────────────────────────────────────────────────────
 
 function resize() {
     canvas.width  = window.innerWidth;
@@ -481,8 +528,7 @@ function resize() {
 
 window.addEventListener('resize', resize);
 
-// ─── Boot ─────────────────────────────────────────────────────────────────────
+// ─── Boot ────────────────────────────────────────────────────────────────────
 
 resize();
 setupEcho();
-loadState();
