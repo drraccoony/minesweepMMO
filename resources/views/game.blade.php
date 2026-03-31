@@ -6,6 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>MinesweeperMMO</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -24,10 +25,6 @@
         <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>
         <span id="hud-flags"   class="text-slate-400 opacity-0 hidden md:inline shrink-0"></span>
         <div class="ml-auto flex items-center gap-2 shrink-0">
-            <button id="hud-reset"
-                class="hidden px-3 py-1 rounded bg-red-700 hover:bg-red-600 active:bg-red-800 text-white font-semibold transition text-xs">
-                New Game
-            </button>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
                 class="hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
@@ -75,11 +72,11 @@
 
     {{-- Mini-map --}}
     <canvas id="minimap"
-            class="fixed right-4 z-10 rounded border border-slate-700 cursor-default shadow-sm"
+            class="fixed right-4 z-10 rounded border border-slate-700 cursor-crosshair shadow-sm"
             style="top: 48px; image-rendering: pixelated; opacity: 0.7; transition: opacity 0.2s;"
             onmouseenter="this.style.opacity='1'"
             onmouseleave="this.style.opacity='0.7'"
-            title="Mini-map"></canvas>
+            title="Mini-map — click or drag to pan"></canvas>
     {{-- Mini-map coordinate HUD --}}
     <div id="minimap-hud"
          class="fixed right-4 z-10 font-mono text-xs text-slate-300"
@@ -112,16 +109,21 @@
             </button>
         </form>
     </div>
-    {{-- Win overlay --}}
-    <div id="overlay"
-         class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">
+    {{-- Win banner — small persistent pill shown when board is cleared --}}
+    <div id="win-banner"
+         class="hidden fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none"
+         style="top: 56px;">
+        <div class="bg-emerald-950/95 backdrop-blur border border-emerald-700 rounded-full px-5 py-2 shadow-lg flex items-center gap-3 whitespace-nowrap">
+            <span class="text-emerald-300 font-bold text-sm">🎉 Board Cleared!</span>
+            <span class="text-emerald-600 text-xs">A game admin may start a new game soon.</span>
+        </div>
+    </div>
+
+    {{-- General overlay (unused for win — kept for future use) --}}
+    <div id="overlay" class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">
         <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">
             <h1 id="overlay-title" class="text-4xl font-bold mb-3"></h1>
             <p  id="overlay-sub"   class="text-slate-300 mb-6"></p>
-            <button id="overlay-reset"
-                class="px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-lg transition">
-                New Game
-            </button>
         </div>
     </div>
 
@@ -133,10 +135,10 @@
     {{-- Timeout overlay --}}
     <div id="timeout-overlay"
          class="hidden fixed inset-0 flex items-center justify-center z-20 pointer-events-none">
-        <div class="bg-red-950 border-2 border-red-500 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">
+        <div class="bg-red-950/80 backdrop-blur-xs border-2 border-red-500 rounded-2xl shadow-lg p-10 text-center max-w-sm w-full mx-4">
             <div class="text-5xl mb-3">💥</div>
             <h1 class="text-2xl font-bold text-red-300 mb-1">You hit a mine!</h1>
-            <p class="text-slate-400 text-sm mb-4">Timeout — the board keeps going for everyone else.</p>
+            <p class="text-slate-400 text-sm mb-4">Break time; the board keeps going for everyone else.</p>
             <p id="timeout-countdown" class="text-6xl font-mono font-bold text-red-400 tabular-nums"></p>
             <p class="text-slate-500 text-xs mt-3">You can play again when the timer reaches 0:00</p>
         </div>
@@ -158,6 +160,20 @@
             <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your 5-digit password</p>
             <p id="profile-password" class="font-mono text-2xl tracking-[0.3em] text-emerald-400 font-bold"></p>
             <p class="text-xs text-slate-600 mt-1">Use this to rejoin on another device</p>
+        </div>
+        {{-- Settings section --}}
+        <div class="border-t border-slate-700 mt-4 pt-3 mb-3">
+            <p class="text-xs text-slate-500 mb-2 uppercase tracking-wide">Settings</p>
+            <label id="setting-minimap-label" class="flex items-center justify-between cursor-pointer select-none py-0.5">
+                <span class="text-sm text-slate-300">Mini-map</span>
+                {{-- Toggle switch --}}
+                <div id="setting-minimap-track"
+                     class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-emerald-600">
+                    <div id="setting-minimap-thumb"
+                         class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 translate-x-5">
+                    </div>
+                </div>
+            </label>
         </div>
         <button id="btn-switch-account"
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">

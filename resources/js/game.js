@@ -33,6 +33,7 @@ const state = {
     isSpectating:   false,         // true after the user chose "Just spectate"
     isFlagMode:     false,         // true when taps flag instead of reveal (mobile toggle)
     detonatedFlags: new Set(),     // idx of cells that are permanently flagged mine hits
+    isAdmin:        false,         // true when an admin session cookie is present
 };
 
 let cursorRefreshTimer = null;
@@ -119,13 +120,17 @@ function cellInBounds(x, y) {
     return x >= 0 && x < state.width && y >= 0 && y < state.height;
 }
 
+const ZOOM_MAX = window.GAME_ZOOM_MAX ?? 10;
+const ZOOM_MIN_FLOOR = window.GAME_ZOOM_MIN ?? 0.04;
+
 /**
  * Minimum zoom level — scales dynamically with viewport so that at most
  * ~50,000 cells are visible at once, keeping rendering fast on huge boards.
+ * Never goes below ZOOM_MIN_FLOOR.
  */
 function getMinZoom() {
     const cellPxMin = Math.sqrt(canvas.width * canvas.height / 50000);
-    return Math.max(0.04, cellPxMin / CELL);
+    return Math.max(ZOOM_MIN_FLOOR, cellPxMin / CELL);
 }
 
 function isTimedOut() {
@@ -258,10 +263,12 @@ function initMinimap() {
     mmCanvas.width  = MM_W;
     mmCanvas.height = MM_H;
     mmImgBuf = mmCtx.createImageData(MM_W, MM_H);
+    setupMinimapPan();
 }
 
 function renderMinimap() {
     if (!mmCanvas || !mmImgBuf) return;
+    if (mmCanvas.classList.contains('hidden')) return;
 
     // Viewport centre in cell space
     const cellPx   = CELL * zoom;
@@ -337,6 +344,101 @@ function gotoCell(cx, cy) {
     scheduleSaveViewport();
 }
 
+/**
+ * Convert a pointer position on the minimap canvas to a cell coordinate
+ * and pan the main viewport there.
+ */
+function minimapPointerToCell(mmX, mmY) {
+    const cellPx   = CELL * zoom;
+    const centreCX = (-pan.x + canvas.width  / 2) / cellPx;
+    const centreCY = (-pan.y + canvas.height / 2) / cellPx;
+    const pxPerCellX = MM_W / MM_CELLS_W;
+    const pxPerCellY = MM_H / MM_CELLS_H;
+    const cx = centreCX + (mmX - MM_W / 2) / pxPerCellX;
+    const cy = centreCY + (mmY - MM_H / 2) / pxPerCellY;
+    gotoCell(Math.round(cx), Math.round(cy));
+}
+
+let mmPanning    = false;
+let mmDragPrev   = null;
+let mmDragStart  = null;
+
+function setupMinimapPan() {
+    if (!mmCanvas) return;
+    // Prevent duplicate listeners when initMinimap is called again after reset
+    if (mmCanvas._panListenersAttached) return;
+    mmCanvas._panListenersAttached = true;
+
+    const scalePos = (clientX, clientY) => {
+        const r = mmCanvas.getBoundingClientRect();
+        // scale from CSS pixels → canvas pixels
+        return {
+            x: (clientX - r.left) * (MM_W / r.width),
+            y: (clientY - r.top)  * (MM_H / r.height),
+        };
+    };
+
+    // Apply a drag delta (minimap pixels) to the main viewport pan
+    const applyDelta = (curr) => {
+        if (!mmDragPrev) { mmDragPrev = curr; return; }
+        const dx = curr.x - mmDragPrev.x;
+        const dy = curr.y - mmDragPrev.y;
+        mmDragPrev = curr;
+        const pxPerCellX = MM_W / MM_CELLS_W;
+        const pxPerCellY = MM_H / MM_CELLS_H;
+        const cellPx = CELL * zoom;
+        pan.x -= (dx / pxPerCellX) * cellPx;
+        pan.y -= (dy / pxPerCellY) * cellPx;
+        render();
+        scheduleSaveViewport();
+    };
+
+    mmCanvas.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        mmPanning   = true;
+        const pos   = scalePos(e.clientX, e.clientY);
+        mmDragStart = pos;
+        mmDragPrev  = pos;
+    });
+
+    mmCanvas.addEventListener('mousemove', (e) => {
+        if (!mmPanning) return;
+        applyDelta(scalePos(e.clientX, e.clientY));
+    });
+
+    window.addEventListener('mouseup', (e) => {
+        if (!mmPanning) return;
+        // If the mouse barely moved, treat it as a click-to-snap
+        if (mmDragStart) {
+            const pos  = scalePos(e.clientX, e.clientY);
+            const dist = Math.hypot(pos.x - mmDragStart.x, pos.y - mmDragStart.y);
+            if (dist < 4) minimapPointerToCell(mmDragStart.x, mmDragStart.y);
+        }
+        mmPanning   = false;
+        mmDragPrev  = null;
+        mmDragStart = null;
+    });
+
+    mmCanvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t   = e.touches[0];
+        const pos = scalePos(t.clientX, t.clientY);
+        mmDragStart = pos;
+        mmDragPrev  = pos;
+    }, { passive: false });
+
+    mmCanvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const t = e.touches[0];
+        applyDelta(scalePos(t.clientX, t.clientY));
+    }, { passive: false });
+
+    mmCanvas.addEventListener('touchend', () => {
+        mmDragPrev  = null;
+        mmDragStart = null;
+    }, { passive: false });
+}
+
 // ─── API helpers ─────────────────────────────────────────────────────────────
 
 function csrfToken() {
@@ -393,11 +495,6 @@ async function apiFlag(x, y) {
     updateHUD();
 }
 
-async function apiReset() {
-    await apiPost('/game/reset');
-    // game.reset broadcast resets state for all players, including this one
-}
-
 // ─── State mutation ───────────────────────────────────────────────────────────
 
 function applyReveal(data) {
@@ -409,7 +506,7 @@ function applyReveal(data) {
     }
     state.status = data.status ?? state.status;
     if (data.status === 'won') {
-        showOverlay('🎉 Board Cleared!', 'You and your team cleared every mine!', true);
+        showWinBanner();
     }
     render();
     updateHUD();
@@ -459,6 +556,7 @@ async function loadState() {
     state.mineCount     = data.mine_count;
     state.status        = data.status;
     state.myPlayerId    = data.player_id ?? null;
+    state.isAdmin       = data.is_admin   ?? false;
 
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
@@ -482,9 +580,9 @@ async function loadState() {
     initMinimap();
 
     if (data.status === 'won') {
-        showOverlay('🎉 Board Cleared!', 'All mines have been identified!', true);
+        showWinBanner();
     } else {
-        hideOverlay();
+        hideWinBanner();
     }
 
     render();
@@ -525,7 +623,7 @@ function setupEcho() {
             }
             state.status = e.status ?? state.status;
             if (e.status === 'won') {
-                showOverlay('🎉 Board Cleared!', 'You all did it!', true);
+                showWinBanner();
             }
             if (e.playerId && e.playerId !== state.myPlayerId) {
                 recordCursor(e.playerId, e.ox, e.oy, e.color, e.username);
@@ -573,7 +671,7 @@ function setupEcho() {
             pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
             pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
             initMinimap();
-            hideOverlay();
+            hideWinBanner();
             render();
             updateHUD();
         });
@@ -659,12 +757,23 @@ function showToast(message, durationMs = 3000) {
     }, durationMs);
 }
 
-// ─── Win / general overlay ───────────────────────────────────────────────────
+// ─── Win banner ──────────────────────────────────────────────────────────────
 
-function showOverlay(title, sub, showReset) {
-    document.getElementById('overlay-title').textContent   = title;
-    document.getElementById('overlay-sub').textContent     = sub;
-    document.getElementById('overlay-reset').style.display = showReset ? '' : 'none';
+function showWinBanner() {
+    document.getElementById('win-banner').classList.remove('hidden');
+    updateHUD();
+}
+
+function hideWinBanner() {
+    document.getElementById('win-banner').classList.add('hidden');
+    updateHUD();
+}
+
+// ─── General overlay ─────────────────────────────────────────────────────────
+
+function showOverlay(title, sub) {
+    document.getElementById('overlay-title').textContent = title;
+    document.getElementById('overlay-sub').textContent   = sub;
     document.getElementById('overlay').classList.remove('hidden');
 }
 
@@ -729,7 +838,33 @@ function savePlayerLocal(username, color, password) {
     localStorage.setItem('minesweeper_player', JSON.stringify({ username, color, password }));
 }
 
-// ─── Viewport persistence ────────────────────────────────────────────────────
+// ─── Minimap visibility ───────────────────────────────────────────────────────
+
+const MINIMAP_KEY = 'minesweeper_minimap_visible';
+
+function setMinimapVisible(visible) {
+    const mmEl  = document.getElementById('minimap');
+    const mmHud = document.getElementById('minimap-hud');
+    if (mmEl)  mmEl.classList.toggle ('hidden', !visible);
+    if (mmHud) mmHud.classList.toggle('hidden', !visible);
+
+    // Update toggle UI
+    const track = document.getElementById('setting-minimap-track');
+    const thumb = document.getElementById('setting-minimap-thumb');
+    if (track) track.style.backgroundColor = visible ? '' : '#475569';
+    if (track) track.classList.toggle('bg-emerald-600', visible);
+    if (thumb) thumb.classList.toggle('translate-x-5', visible);
+
+    localStorage.setItem(MINIMAP_KEY, visible ? '1' : '0');
+}
+
+function loadMinimapSetting() {
+    const raw = localStorage.getItem(MINIMAP_KEY);
+    // Default is visible (null = first visit)
+    setMinimapVisible(raw === null || raw === '1');
+}
+
+
 
 const VP_KEY = 'minesweeper_viewport';
 let vpSaveTimer = null;
@@ -755,7 +890,7 @@ function restoreViewport() {
         if (!raw) return false;
         const v = JSON.parse(raw);
         if (v.bw !== state.width || v.bh !== state.height) return false;
-        zoom  = Math.min(10, Math.max(getMinZoom(), v.zoom));
+        zoom  = Math.min(ZOOM_MAX, Math.max(getMinZoom(), v.zoom));
         pan.x = v.px;
         pan.y = v.py;
         return true;
@@ -1009,6 +1144,12 @@ function setupOnboarding() {
         showOnboarding('return');
     });
 
+    // Minimap toggle in settings
+    document.getElementById('setting-minimap-label').addEventListener('click', () => {
+        const visible = document.getElementById('minimap').classList.contains('hidden');
+        setMinimapVisible(visible);
+    });
+
     // Click outside profile panel closes it
     document.addEventListener('click', () => hideProfile());
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
@@ -1108,7 +1249,7 @@ canvas.addEventListener('contextmenu', (e) => {
 canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const factor  = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const newZoom = Math.min(10, Math.max(getMinZoom(), zoom * factor));
+    const newZoom = Math.min(ZOOM_MAX, Math.max(getMinZoom(), zoom * factor));
     pan.x = e.clientX - (e.clientX - pan.x) * (newZoom / zoom);
     pan.y = e.clientY - (e.clientY - pan.y) * (newZoom / zoom);
     zoom  = newZoom;
@@ -1182,7 +1323,7 @@ canvas.addEventListener('touchmove', (e) => {
         const midY  = (t1.clientY + t2.clientY) / 2;
         if (lastTouchDist) {
             const factor  = dist / lastTouchDist;
-            const newZoom = Math.min(10, Math.max(getMinZoom(), zoom * factor));
+            const newZoom = Math.min(ZOOM_MAX, Math.max(getMinZoom(), zoom * factor));
             pan.x = midX - (midX - pan.x) * (newZoom / zoom);
             pan.y = midY - (midY - pan.y) * (newZoom / zoom);
             zoom  = newZoom;
@@ -1243,17 +1384,12 @@ canvas.addEventListener('touchend', (e) => {
 
 // ─── Buttons ─────────────────────────────────────────────────────────────────
 
-document.getElementById('hud-reset').addEventListener('click', apiReset);
-
     document.getElementById('mm-goto-form')?.addEventListener('submit', () => {
         const cx = parseInt(document.getElementById('mm-goto-x').value, 10);
         const cy = parseInt(document.getElementById('mm-goto-y').value, 10);
         if (!isNaN(cx) && !isNaN(cy)) gotoCell(cx, cy);
     });
-document.getElementById('overlay-reset').addEventListener('click', () => {
-    hideOverlay();
-    apiReset();
-});
+// overlay-reset removed (win now uses win-banner; overlay reserved for future use)
 
 // ─── Resize ──────────────────────────────────────────────────────────────────
 
@@ -1292,4 +1428,5 @@ resize();
 setupEcho();
 setupOnboarding();
 setupMobile();
+loadMinimapSetting();
 loadState();

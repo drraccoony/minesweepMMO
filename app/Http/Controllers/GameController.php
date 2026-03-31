@@ -19,7 +19,10 @@ class GameController extends Controller
 {
     public function index()
     {
-        return view('game');
+        return view('game', [
+            'zoomMin' => config('game.zoom_min'),
+            'zoomMax' => config('game.zoom_max'),
+        ]);
     }
 
     /**
@@ -54,6 +57,7 @@ class GameController extends Controller
             'player_id'     => $player?->id,
             'player'        => $player ? ['username' => $player->username, 'color' => $player->color] : null,
             'timeout_until' => $player ? Cache::get("minesweeper:timeout:{$player->id}") : null,
+            'is_admin'     => (bool) session('admin_authed', false),
         ]);
     }
 
