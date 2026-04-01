@@ -500,6 +500,56 @@ class GameController extends Controller
     }
 
     /**
+     * Return all recently active players with their current game score and cursor position.
+     */
+    public function players(): JsonResponse
+    {
+        $callerId = session('player_id');
+        $ttl      = config('game.cursor_ttl', 60);
+
+        // Top 5 by current-game score
+        $top5 = Player::orderByDesc('score')
+            ->limit(5)
+            ->select(['id', 'username', 'color', 'score'])
+            ->get()
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'username' => $p->username,
+                'color'    => $p->color,
+                'score'    => $p->score,
+            ]);
+
+        // Caller's rank (1-based), null if not logged in
+        $myRank = null;
+        if ($callerId) {
+            $myScore = Player::where('id', $callerId)->value('score');
+            if ($myScore !== null) {
+                $myRank = Player::where('score', '>', $myScore)->count() + 1;
+            }
+        }
+
+        // Recently active players
+        $players = Player::where('last_active_at', '>=', now()->subSeconds($ttl))
+            ->select(['id', 'username', 'color', 'score', 'cursor_x', 'cursor_y'])
+            ->orderByDesc('score')
+            ->get()
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'username' => $p->username,
+                'color'    => $p->color,
+                'score'    => $p->score,
+                'cursor_x' => $p->cursor_x,
+                'cursor_y' => $p->cursor_y,
+            ]);
+
+        return response()->json([
+            'top5'    => $top5,
+            'my_rank' => $myRank,
+            'players' => $players,
+        ]);
+    }
+
+    /**
      * Reset the board and start a new game.
      */
     public function reset(): JsonResponse

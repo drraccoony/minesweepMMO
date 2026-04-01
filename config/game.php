@@ -55,4 +55,16 @@ return [
     'cursor_interval' => (int) env('GAME_CURSOR_INTERVAL', 3),
     'cursor_ttl'      => (int) env('GAME_CURSOR_TTL', 60),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Color change cooldown
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds a player must wait between color changes.
+    | Set GAME_COLOR_CHANGE_COOLDOWN in your .env to override the default.
+    | Default: 1800 (30 minutes)
+    |
+    */
+    'color_change_cooldown' => (int) env('GAME_COLOR_CHANGE_COOLDOWN', 1800),
+
 ];
