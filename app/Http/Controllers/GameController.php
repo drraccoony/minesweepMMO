@@ -20,8 +20,10 @@ class GameController extends Controller
     public function index()
     {
         return view('game', [
-            'zoomMin' => config('game.zoom_min'),
-            'zoomMax' => config('game.zoom_max'),
+            'zoomMin'        => config('game.zoom_min'),
+            'zoomMax'        => config('game.zoom_max'),
+            'cursorInterval' => config('game.cursor_interval'),
+            'cursorTtl'      => config('game.cursor_ttl'),
         ]);
     }
 
@@ -152,9 +154,12 @@ class GameController extends Controller
             $until = time() + 180; // 3-minute cooldown
             $triggeredAt = time();
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
+            $player->decrement('score', 3);
+            $player->decrement('lifetime_score', 3);
+            $player->refresh();
             broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $player->score]);
         }
 
         // Return early for any other non-ok result (already_done, game_over, etc.)
@@ -164,11 +169,17 @@ class GameController extends Controller
 
         // Increment scores and broadcast with the updated score on the final chunk
         $newScore = null;
+        $bonusPoints = 0;
         $chunks = $txResult['chunks'];
         $cellCount = count($result['cells'] ?? []);
         if ($cellCount > 0) {
-            $player->increment('score', $cellCount);
-            $player->increment('lifetime_score', $cellCount);
+            $oldClearedCells = $player->cells_cleared;
+            $milestones = intdiv($oldClearedCells + $cellCount, 5) - intdiv($oldClearedCells, 5);
+            $bonusPoints = $milestones * 3;
+            $totalPoints = $cellCount + $bonusPoints;
+            $player->increment('cells_cleared', $cellCount);
+            $player->increment('score', $totalPoints);
+            $player->increment('lifetime_score', $totalPoints);
             $player->refresh();
             $newScore = $player->score;
         }
@@ -179,6 +190,7 @@ class GameController extends Controller
         }
 
         $result['newScore'] = $newScore;
+        $result['bonusPoints'] = $bonusPoints;
         return response()->json($result);
     }
 
@@ -407,9 +419,12 @@ class GameController extends Controller
             $until = time() + 180;
             $triggeredAt = time();
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
+            $player->decrement('score', 3);
+            $player->decrement('lifetime_score', 3);
+            $player->refresh();
             broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $player->score]);
         }
 
         if (!($result['ok'] ?? false)) {
@@ -417,11 +432,17 @@ class GameController extends Controller
         }
 
         $newScore = null;
+        $bonusPoints = 0;
         $chunks = $txResult['chunks'];
         $cellCount = count($result['cells'] ?? []);
         if ($cellCount > 0) {
-            $player->increment('score', $cellCount);
-            $player->increment('lifetime_score', $cellCount);
+            $oldClearedCells = $player->cells_cleared;
+            $milestones = intdiv($oldClearedCells + $cellCount, 5) - intdiv($oldClearedCells, 5);
+            $bonusPoints = $milestones * 3;
+            $totalPoints = $cellCount + $bonusPoints;
+            $player->increment('cells_cleared', $cellCount);
+            $player->increment('score', $totalPoints);
+            $player->increment('lifetime_score', $totalPoints);
             $player->refresh();
             $newScore = $player->score;
         }
@@ -432,7 +453,100 @@ class GameController extends Controller
         }
 
         $result['newScore'] = $newScore;
+        $result['bonusPoints'] = $bonusPoints;
         return response()->json($result);
+    }
+
+    /**
+     * Receive this player's cursor position and return all other active players' cursors.
+     * Active = last_active_at within GAME_CURSOR_TTL seconds.
+     */
+    public function cursor(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (!$playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session']);
+        }
+
+        $player = Player::find($playerId);
+        if (!$player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player']);
+        }
+
+        $x = $request->input('x');
+        $y = $request->input('y');
+
+        $player->cursor_x       = is_numeric($x) && $x >= 0 ? (int) $x : null;
+        $player->cursor_y       = is_numeric($y) && $y >= 0 ? (int) $y : null;
+        $player->last_active_at = now();
+        $player->save();
+
+        $ttl    = config('game.cursor_ttl', 60);
+        $others = Player::where('id', '!=', $playerId)
+            ->whereNotNull('cursor_x')
+            ->whereNotNull('cursor_y')
+            ->where('last_active_at', '>=', now()->subSeconds($ttl))
+            ->select(['id', 'username', 'color', 'cursor_x', 'cursor_y'])
+            ->get()
+            ->map(fn ($p) => [
+                'playerId' => $p->id,
+                'x'        => $p->cursor_x,
+                'y'        => $p->cursor_y,
+                'color'    => $p->color,
+                'username' => $p->username,
+            ]);
+
+        return response()->json(['ok' => true, 'cursors' => $others]);
+    }
+
+    /**
+     * Return all recently active players with their current game score and cursor position.
+     */
+    public function players(): JsonResponse
+    {
+        $callerId = session('player_id');
+        $ttl      = config('game.cursor_ttl', 60);
+
+        // Top 5 by current-game score
+        $top5 = Player::orderByDesc('score')
+            ->limit(5)
+            ->select(['id', 'username', 'color', 'score'])
+            ->get()
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'username' => $p->username,
+                'color'    => $p->color,
+                'score'    => $p->score,
+            ]);
+
+        // Caller's rank (1-based), null if not logged in
+        $myRank = null;
+        if ($callerId) {
+            $myScore = Player::where('id', $callerId)->value('score');
+            if ($myScore !== null) {
+                $myRank = Player::where('score', '>', $myScore)->count() + 1;
+            }
+        }
+
+        // Recently active players
+        $players = Player::where('last_active_at', '>=', now()->subSeconds($ttl))
+            ->select(['id', 'username', 'color', 'score', 'cursor_x', 'cursor_y'])
+            ->orderByDesc('score')
+            ->get()
+            ->map(fn ($p) => [
+                'id'       => $p->id,
+                'username' => $p->username,
+                'color'    => $p->color,
+                'score'    => $p->score,
+                'cursor_x' => $p->cursor_x,
+                'cursor_y' => $p->cursor_y,
+            ]);
+
+        return response()->json([
+            'top5'    => $top5,
+            'my_rank' => $myRank,
+            'players' => $players,
+        ]);
     }
 
     /**
@@ -445,7 +559,7 @@ class GameController extends Controller
         DB::transaction(function () use (&$board) {
             GameBoard::query()->delete();
             $board = GameBoard::createFresh();
-            Player::query()->update(['score' => 0]);
+            Player::query()->update(['score' => 0, 'cells_cleared' => 0]);
         });
 
         broadcast(new GameReset($board->width, $board->height, $board->mine_count));

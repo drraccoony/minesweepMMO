@@ -24,7 +24,7 @@
     <meta name="twitter:image" content="{{ asset('images/thumb2.png') }}">
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -48,6 +48,12 @@
                 class="hidden text-lg font-mono text-emerald-400 shrink-0 tabular-nums"
                 title="Lifetime score">
             </span>
+            {{-- Players button --}}
+            <button id="btn-players"
+                class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
+                title="Active players">
+                👥
+            </button>
             {{-- Help button --}}
             <button id="btn-help"
                 class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm font-bold"
@@ -212,10 +218,36 @@
                 </div>
             </label>
         </div>
+        <button id="btn-change-color"
+            class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
+            🎨 Change Color
+        </button>
         <button id="btn-switch-account"
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">
             Switch Account
         </button>
+    </div>
+
+    {{-- ─── Color modal ────────────────────────────────────────────────────────── --}}
+    <div id="color-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-xl font-bold text-white">Change Color</h2>
+                <button id="btn-color-modal-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+            <div id="color-modal-picker" class="flex flex-wrap gap-2 mb-5">
+                {{-- Filled by JS --}}
+            </div>
+            <p id="color-modal-error" class="hidden text-sm text-red-400 mb-3"></p>
+            <button id="btn-color-modal-save"
+                class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
+                Save Color
+            </button>
+        </div>
     </div>
 
     {{-- ─── Help modal ───────────────────────────────────────────────────────── --}}
@@ -449,6 +481,27 @@
                     class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
                     Just spectate
                 </button>
+            </div>
+
+        </div>
+    </div>
+    {{-- ─── Players modal ──────────────────────────────────────────────────── --}}
+    <div id="players-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-md mx-4 flex flex-col max-h-[80vh]">
+
+            {{-- Header --}}
+            <div class="flex items-center justify-between px-6 pt-5 pb-3 shrink-0 border-b border-slate-700">
+                <h2 class="text-xl font-bold text-white">Players</h2>
+                <button id="btn-players-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+
+            {{-- Scrollable body: leaderboard + active players --}}
+            <div id="players-list" class="overflow-y-auto px-4 py-3 space-y-2">
+                <p id="players-empty" class="text-slate-500 text-sm text-center py-6">No players right now.</p>
             </div>
 
         </div>

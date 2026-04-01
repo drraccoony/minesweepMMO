@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Player;
 use App\Events\PlayerJoined;
+use App\Events\PlayerColorChanged;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 
 class PlayerController extends Controller
 {
@@ -60,6 +62,45 @@ class PlayerController extends Controller
             'color'     => $player->color,
             'password'  => $plain,
         ]);
+    }
+
+    /**
+     * Change the current player's colour. Rate-limited to once per 30 minutes.
+     */
+    public function changeColor(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (!$playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $request->validate([
+            'color' => ['required', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+        ]);
+
+        $cooldown = config('game.color_change_cooldown', 1800);
+        $rateLimitKey = "minesweeper:color-change:{$playerId}";
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 1)) {
+            return response()->json([
+                'ok'          => false,
+                'reason'      => 'rate_limited',
+                'retry_after' => RateLimiter::availableIn($rateLimitKey),
+            ]);
+        }
+
+        $player = Player::find($playerId);
+        if (!$player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player'], 404);
+        }
+
+        $player->color = $request->color;
+        $player->save();
+
+        RateLimiter::hit($rateLimitKey, $cooldown);
+
+        broadcast(new PlayerColorChanged($player->id, $player->username, $player->color));
+
+        return response()->json(['ok' => true, 'color' => $player->color]);
     }
 
     /**

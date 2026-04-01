@@ -40,22 +40,66 @@ const state = {
 };
 
 let cursorRefreshTimer = null;
+let lastCursorCell = null;
+let cursorAnimFrame = null;
+
+function startCursorAnimLoop() {
+    if (cursorAnimFrame) return;
+    function loop() {
+        render();
+        const now = Date.now();
+        const animating = [...state.cursors.values()].some(
+            c => c.moveStart !== null && now < c.moveStart + CURSOR_ANIM_MS
+        );
+        if (animating) {
+            cursorAnimFrame = requestAnimationFrame(loop);
+        } else {
+            cursorAnimFrame = null;
+        }
+    }
+    cursorAnimFrame = requestAnimationFrame(loop);
+}
 
 function recordCursor(playerId, cx, cy, color, username) {
-    state.cursors.set(playerId, { cx, cy, color, username, lastSeen: Date.now() });
+    const existing = state.cursors.get(playerId);
+    const moved    = !existing || existing.cx !== cx || existing.cy !== cy;
+    state.cursors.set(playerId, {
+        cx, cy,
+        prevCx:    existing ? existing.cx : cx,
+        prevCy:    existing ? existing.cy : cy,
+        moveStart: moved ? Date.now() : (existing?.moveStart ?? null),
+        color, username,
+        lastSeen:  Date.now(),
+    });
+    if (moved) startCursorAnimLoop();
     // Refresh render every second while any cursor is active, to expire them on time
     if (!cursorRefreshTimer) {
         cursorRefreshTimer = setInterval(() => {
             const now = Date.now();
             let any = false;
             for (const [id, c] of state.cursors) {
-                if (now - c.lastSeen > 10_000) state.cursors.delete(id);
+                if (now - c.lastSeen > CURSOR_EXPIRY_MS) state.cursors.delete(id);
                 else any = true;
             }
             if (!any) { clearInterval(cursorRefreshTimer); cursorRefreshTimer = null; }
             render();
         }, 1_000);
     }
+}
+
+let cursorPollTimer = null;
+
+function startCursorPoll() {
+    if (cursorPollTimer) return;
+    const intervalMs = (window.GAME_CURSOR_INTERVAL ?? 3) * 1000;
+    cursorPollTimer = setInterval(async () => {
+        if (!state.myPlayerId || lastCursorCell === null) return;
+        const data = await apiPost('/game/cursor', { x: lastCursorCell.x, y: lastCursorCell.y });
+        if (!data.ok) return;
+        for (const c of data.cursors ?? []) {
+            recordCursor(c.playerId, c.x, c.y, c.color, c.username);
+        }
+    }, intervalMs);
 }
 
 // ─── Canvas / viewport ───────────────────────────────────────────────────────
@@ -130,6 +174,8 @@ function cellInBounds(x, y) {
 
 const ZOOM_MAX = window.GAME_ZOOM_MAX ?? 10;
 const ZOOM_MIN_FLOOR = window.GAME_ZOOM_MIN ?? 0.04;
+const CURSOR_EXPIRY_MS = (window.GAME_CURSOR_INTERVAL ?? 3) * 3 * 1000;
+const CURSOR_ANIM_MS   = (window.GAME_CURSOR_INTERVAL ?? 3) * 900;  // 90 % of the poll interval
 
 /**
  * Minimum zoom level — scales dynamically with viewport so that at most
@@ -189,9 +235,20 @@ function render() {
 
 function drawCursors(cellPx, now) {
     for (const [, c] of state.cursors) {
-        if (now - c.lastSeen > 10_000) continue;
-        const sx = c.cx * cellPx + pan.x;
-        const sy = c.cy * cellPx + pan.y;
+        if (now - c.lastSeen > CURSOR_EXPIRY_MS) continue;
+
+        // Interpolate from previous cell to current cell
+        let t = 1;
+        if (c.moveStart !== null) {
+            t = Math.min(1, (now - c.moveStart) / CURSOR_ANIM_MS);
+            // Ease-in-out cubic
+            t = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        }
+        const drawCx = (c.prevCx ?? c.cx) + (c.cx - (c.prevCx ?? c.cx)) * t;
+        const drawCy = (c.prevCy ?? c.cy) + (c.cy - (c.prevCy ?? c.cy)) * t;
+
+        const sx = drawCx * cellPx + pan.x;
+        const sy = drawCy * cellPx + pan.y;
         if (sx + cellPx < 0 || sx > canvas.width || sy + cellPx < 0 || sy > canvas.height) continue;
         // Colored ring around the cell
         ctx.strokeStyle = c.color;
@@ -496,6 +553,10 @@ async function apiReveal(x, y) {
             state.flagged.set(idx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(idx);
             addDetonation(idx);
+            if (data.newScore != null) {
+                state.myScore = data.newScore;
+                updatePlayerHUD();
+            }
             render();
         }
         return;
@@ -556,6 +617,10 @@ async function apiChord(x, y) {
             state.flagged.set(data.mineIdx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(data.mineIdx);
             addDetonation(data.mineIdx);
+            if (data.newScore != null) {
+                state.myScore = data.newScore;
+                updatePlayerHUD();
+            }
             render();
         }
         if (data.reason === 'chording_disabled') {
@@ -584,6 +649,9 @@ function applyReveal(data) {
     if (data.newScore != null) {
         state.myScore = data.newScore;
         updatePlayerHUD();
+    }
+    if (data.bonusPoints > 0) {
+        showToast(`🎯 +${data.bonusPoints} bonus pts (every 5th clear)!`);
     }
     render();
     updateHUD();
@@ -685,6 +753,7 @@ async function loadState() {
 
     updateHUD();
     updatePlayerHUD();
+    startCursorPoll();
 
     // If they previously clicked "Just spectate", clear that flag now that
     // they're a proper registered player.
@@ -745,6 +814,27 @@ function setupEcho() {
         })
         .listen('.player.joined', (e) => {
             pushFeed('👋', `${e.username} joined`, e.color);
+        })
+        .listen('.player.color_changed', (e) => {
+            // Update any cursor entry for this player
+            const cursor = state.cursors.get(e.playerId);
+            if (cursor) {
+                cursor.color = e.color;
+            }
+            // Update any flags placed by this player (matched by username)
+            for (const [, flag] of state.flagged) {
+                if (flag.username === e.username) {
+                    flag.color = e.color;
+                }
+            }
+            // If it's the local player, sync state and HUD
+            if (e.playerId === state.myPlayerId) {
+                state.myPlayerColor = e.color;
+                const saved = loadPlayerLocal();
+                savePlayerLocal(state.myPlayerName ?? saved?.username ?? '', e.color, saved?.password ?? '');
+                updatePlayerHUD();
+            }
+            render();
         })
         .listen('.game.reset', (e) => {
             clearLocalState();
@@ -1041,6 +1131,8 @@ function updatePlayerHUD() {
         scoreEl.textContent = `${state.myScore.toLocaleString()} pts`;
         scoreEl.title = `Lifetime: ${state.myLifetimeScore.toLocaleString()} pts`;
         scoreEl.classList.remove('hidden');
+        scoreEl.classList.toggle('text-red-400', state.myScore < 0);
+        scoreEl.classList.toggle('text-emerald-400', state.myScore >= 0);
     }
 }
 
@@ -1163,6 +1255,7 @@ async function joinPlayer(username, color) {
     hideOnboarding();
     updateHUD();
     updatePlayerHUD();
+    startCursorPoll();
 }
 
 async function rejoinPlayer(username, password) {
@@ -1186,6 +1279,7 @@ async function rejoinPlayer(username, password) {
     hideOnboarding();
     updateHUD();
     updatePlayerHUD();
+    startCursorPoll();
 }
 
 // ─── Onboarding event listeners ───────────────────────────────────────────────
@@ -1258,6 +1352,12 @@ function setupOnboarding() {
         showOnboarding('return');
     });
 
+    // Change color button in profile panel
+    document.getElementById('btn-change-color')?.addEventListener('click', () => {
+        hideProfile();
+        openColorModal();
+    });
+
     // Minimap toggle in settings
     document.getElementById('setting-minimap-label').addEventListener('click', () => {
         const visible = document.getElementById('minimap').classList.contains('hidden');
@@ -1267,6 +1367,245 @@ function setupOnboarding() {
     // Click outside profile panel closes it
     document.addEventListener('click', () => hideProfile());
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
+}
+
+// ─── Color modal ─────────────────────────────────────────────────────────────
+
+let colorModalSelected = null;
+
+function openColorModal() {
+    const modal     = document.getElementById('color-modal');
+    const container = document.getElementById('color-modal-picker');
+    const errorEl   = document.getElementById('color-modal-error');
+    if (!modal || !container) return;
+
+    errorEl?.classList.add('hidden');
+    colorModalSelected = state.myPlayerColor ?? '#3b82f6';
+
+    container.innerHTML = '';
+    for (const color of PLAYER_COLORS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.color = color;
+        btn.style.cssText = `width:36px;height:36px;border-radius:50%;background:${color};border:3px solid transparent;transition:border-color 0.12s,transform 0.12s;cursor:pointer;flex-shrink:0;`;
+        if (color === colorModalSelected) {
+            btn.style.borderColor = '#ffffff';
+            btn.style.transform   = 'scale(1.2)';
+        }
+        btn.addEventListener('click', () => {
+            colorModalSelected = color;
+            container.querySelectorAll('button').forEach((b) => {
+                const sel = b.dataset.color === color;
+                b.style.borderColor = sel ? '#ffffff' : 'transparent';
+                b.style.transform   = sel ? 'scale(1.2)' : 'scale(1)';
+            });
+        });
+        container.appendChild(btn);
+    }
+
+    modal.classList.remove('hidden');
+}
+
+function closeColorModal() {
+    document.getElementById('color-modal')?.classList.add('hidden');
+}
+
+function setupColorModal() {
+    document.getElementById('btn-color-modal-close')?.addEventListener('click', closeColorModal);
+
+    document.getElementById('color-modal')?.addEventListener('click', (e) => {
+        if (e.target === document.getElementById('color-modal')) closeColorModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeColorModal();
+    });
+
+    document.getElementById('btn-color-modal-save')?.addEventListener('click', async () => {
+        const color   = colorModalSelected;
+        const errorEl = document.getElementById('color-modal-error');
+        if (!color) return;
+        errorEl.classList.add('hidden');
+
+        const data = await apiPost('/player/color', { color });
+        if (!data.ok) {
+            if (data.reason === 'rate_limited') {
+                const mins = Math.ceil((data.retry_after ?? 1800) / 60);
+                errorEl.textContent = `Color change on cooldown — try again in ${mins} min.`;
+            } else {
+                errorEl.textContent = data.message ?? 'Failed to save color.';
+            }
+            errorEl.classList.remove('hidden');
+            return;
+        }
+
+        state.myPlayerColor = color;
+        const saved = loadPlayerLocal();
+        savePlayerLocal(state.myPlayerName ?? saved?.username ?? '', color, saved?.password ?? '');
+        updatePlayerHUD();
+        closeColorModal();
+        showToast('🎨 Color updated!');
+    });
+}
+
+// ─── Players modal ────────────────────────────────────────────────────────────
+
+async function openPlayersModal() {
+    const modal = document.getElementById('players-modal');
+    const list  = document.getElementById('players-list');
+    if (!modal || !list) return;
+
+    list.innerHTML = '<p class="text-slate-500 text-sm text-center py-6">Loading…</p>';
+    modal.classList.remove('hidden');
+
+    let top5 = [], myRank = null, players = [];
+    try {
+        const res  = await fetch('/game/players', { headers: { Accept: 'application/json' } });
+        const data = await res.json();
+        top5    = data.top5    ?? [];
+        myRank  = data.my_rank ?? null;
+        players = data.players ?? [];
+    } catch {
+        list.innerHTML = '<p class="text-red-400 text-sm text-center py-6">Failed to load players.</p>';
+        return;
+    }
+
+    list.innerHTML = '';
+
+    // ── Leaderboard section ───────────────────────────────────────────────
+    if (top5.length > 0) {
+        const lbHeader = document.createElement('p');
+        lbHeader.className = 'text-xs text-slate-500 uppercase tracking-wide px-1 pb-1';
+        lbHeader.textContent = 'Leaderboard';
+        list.appendChild(lbHeader);
+
+        const medals = ['🥇', '🥈', '🥉'];
+
+        top5.forEach((p, i) => {
+            const isMe = p.id === state.myPlayerId;
+            const row  = document.createElement('div');
+            row.className = 'flex items-center gap-3 ' + (isMe ? 'bg-emerald-900/40 ring-1 ring-emerald-600/50' : 'bg-slate-900/60') + ' rounded-xl px-3 py-2.5';
+
+            // Rank / medal
+            const rankEl = document.createElement('span');
+            rankEl.className = 'text-base w-6 text-center shrink-0';
+            rankEl.textContent = medals[i] ?? `#${i + 1}`;
+
+            // Avatar
+            const avatar = document.createElement('div');
+            avatar.className = 'w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0';
+            avatar.textContent      = p.username[0].toUpperCase();
+            avatar.style.background = p.color;
+            avatar.style.color      = isLightColor(p.color) ? '#0f172a' : '#ffffff';
+
+            // Name
+            const nameEl = document.createElement('div');
+            nameEl.className = 'flex-1 font-semibold text-white text-sm truncate';
+            nameEl.textContent = p.username + (isMe ? ' (you)' : '');
+
+            // Score
+            const scoreEl = document.createElement('div');
+            scoreEl.className = 'text-xs font-mono shrink-0 ' + (p.score >= 0 ? 'text-emerald-400' : 'text-red-400');
+            scoreEl.textContent = (p.score >= 0 ? '+' : '') + p.score.toLocaleString();
+
+            row.appendChild(rankEl);
+            row.appendChild(avatar);
+            row.appendChild(nameEl);
+            row.appendChild(scoreEl);
+            list.appendChild(row);
+        });
+
+        // Separator + caller rank
+        const sep = document.createElement('div');
+        sep.className = 'flex items-center gap-2 px-1 py-1';
+
+        const dots = document.createElement('span');
+        dots.className = 'text-slate-600 text-sm font-mono';
+        dots.textContent = '···';
+
+        sep.appendChild(dots);
+
+        if (myRank !== null && state.myPlayerId) {
+            // Only show the rank pill if the caller isn't already in the top 5
+            const inTop5 = top5.some(p => p.id === state.myPlayerId);
+            if (!inTop5) {
+                const rankPill = document.createElement('span');
+                rankPill.className = 'text-xs font-mono text-slate-400 bg-slate-700 rounded-full px-2.5 py-0.5';
+                rankPill.textContent = `You are #${myRank}`;
+                sep.appendChild(rankPill);
+            }
+        }
+
+        list.appendChild(sep);
+    }
+
+    // ── Active players section ────────────────────────────────────────────
+    const activeHeader = document.createElement('p');
+    activeHeader.className = 'text-xs text-slate-500 uppercase tracking-wide px-1 pb-1 pt-1';
+    activeHeader.textContent = 'Active Now';
+    list.appendChild(activeHeader);
+
+    if (players.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'text-slate-600 text-xs text-center py-3';
+        empty.textContent = 'No active players right now.';
+        list.appendChild(empty);
+    } else {
+        for (const p of players) {
+            const isMe = p.id === state.myPlayerId;
+
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-3 ' + (isMe ? 'bg-emerald-900/40 ring-1 ring-emerald-600/50' : 'bg-slate-900/60') + ' rounded-xl px-4 py-3';
+
+            const avatar = document.createElement('div');
+            avatar.className = 'w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0';
+            avatar.textContent      = p.username[0].toUpperCase();
+            avatar.style.background = p.color;
+            avatar.style.color      = isLightColor(p.color) ? '#0f172a' : '#ffffff';
+
+            const info = document.createElement('div');
+            info.className = 'flex-1 min-w-0';
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'font-semibold text-white text-sm truncate';
+            nameEl.textContent = p.username + (isMe ? ' (you)' : '');
+
+            const scoreEl = document.createElement('div');
+            scoreEl.className = 'text-xs font-mono mt-0.5 ' + (p.score >= 0 ? 'text-emerald-400' : 'text-red-400');
+            scoreEl.textContent = (p.score >= 0 ? '+' : '') + p.score.toLocaleString() + ' pts this game';
+
+            info.appendChild(nameEl);
+            info.appendChild(scoreEl);
+            row.appendChild(avatar);
+            row.appendChild(info);
+
+            if (!isMe && p.cursor_x != null && p.cursor_y != null) {
+                const jumpBtn = document.createElement('button');
+                jumpBtn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white text-xs font-semibold transition';
+                jumpBtn.textContent = '→ Jump';
+                jumpBtn.addEventListener('click', () => {
+                    gotoCell(p.cursor_x, p.cursor_y);
+                    closePlayersModal();
+                });
+                row.appendChild(jumpBtn);
+            }
+
+            list.appendChild(row);
+        }
+    }
+}
+
+function closePlayersModal() {
+    document.getElementById('players-modal')?.classList.add('hidden');
+}
+
+function setupPlayersModal() {
+    document.getElementById('btn-players')?.addEventListener('click', openPlayersModal);
+    document.getElementById('btn-players-close')?.addEventListener('click', closePlayersModal);
+    document.getElementById('players-modal')?.addEventListener('click', (e) => {
+        if (e.target === document.getElementById('players-modal')) closePlayersModal();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePlayersModal(); });
 }
 
 // ─── Help modal ───────────────────────────────────────────────────────────────
@@ -1329,6 +1668,9 @@ canvas.addEventListener('mousemove', (e) => {
         return;
     }
     const idx   = y * state.width + x;
+
+    // Track for cursor reporting
+    lastCursorCell = { x, y };
 
     // Cell hover highlight
     if (hoverIdx !== idx) { hoverIdx = idx; render(); }
@@ -1626,6 +1968,8 @@ function setupMobile() {
 resize();
 setupEcho();
 setupOnboarding();
+setupColorModal();
+setupPlayersModal();
 setupHelp();
 setupMobile();
 loadMinimapSetting();
