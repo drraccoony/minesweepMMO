@@ -155,6 +155,37 @@
         </div>
     </div>
 
+    {{-- Win summary modal — shown once on game end, dismissable --}}
+    <div id="win-summary"
+         class="hidden fixed inset-0 flex items-center justify-center bg-black/70 backdrop-blur-sm z-40">
+        <div id="win-summary-card"
+             class="bg-slate-900 border border-emerald-800 rounded-2xl shadow-2xl p-8 max-w-xs w-full mx-4">
+            <div class="text-center mb-6">
+                <div class="text-5xl mb-3">🎉</div>
+                <h2 class="text-xl font-bold text-emerald-300">Board Cleared!</h2>
+            </div>
+            {{-- Score breakdown, shown only for logged-in players with tracking data --}}
+            <div id="win-score-breakdown" class="hidden mb-6">
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Cells revealed</span>
+                        <span id="win-reveal-pts" class="font-mono text-slate-200 tabular-nums"></span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Flagged mines</span>
+                        <span id="win-flag-pts" class="font-mono text-slate-200 tabular-nums"></span>
+                    </div>
+                    <div class="border-t border-slate-700 pt-2 flex justify-between font-semibold">
+                        <span class="text-white">Final Score</span>
+                        <span id="win-total-pts" class="font-mono text-emerald-400 tabular-nums text-base"></span>
+                    </div>
+                </div>
+            </div>
+            <p class="text-center text-slate-500 text-xs">An admin may start a new game soon.</p>
+            <p class="text-center text-slate-600 text-xs mt-1">Click anywhere to dismiss</p>
+        </div>
+    </div>
+
     {{-- General overlay (unused for win — kept for future use) --}}
     <div id="overlay" class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">
         <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">

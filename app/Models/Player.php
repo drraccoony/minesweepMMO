@@ -6,7 +6,18 @@ use Illuminate\Database\Eloquent\Model;
 
 class Player extends Model
 {
-    protected $fillable = ['username', 'password', 'color', 'score', 'lifetime_score', 'cells_cleared', 'last_active_at', 'cursor_x', 'cursor_y'];
+    protected $fillable = [
+        'username',
+        'password',
+        'color',
+        'score',
+        'lifetime_score',
+        'cells_cleared',
+        'win_flag_bonus',
+        'last_active_at',
+        'cursor_x',
+        'cursor_y'
+    ];
 
     protected $hidden = ['password'];
 

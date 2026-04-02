@@ -80,6 +80,7 @@ class AdminController extends Controller
         DB::transaction(function () use (&$board, $width, $height, $mineCount) {
             GameBoard::query()->delete();
             $board = GameBoard::createFresh($width, $height, $mineCount);
+            DB::table('players')->update(['lifetime_score' => DB::raw('lifetime_score + score'), 'score' => 0, 'cells_cleared' => 0, 'win_flag_bonus' => null]);
         });
 
         broadcast(new GameReset($board->width, $board->height, $board->mine_count));

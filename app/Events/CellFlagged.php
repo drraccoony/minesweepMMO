@@ -11,13 +11,14 @@ class CellFlagged implements ShouldBroadcastNow
     use SerializesModels;
 
     public function __construct(
-        public readonly int    $idx,
-        public readonly bool   $flagged,
-        public readonly int    $playerId,
-        public readonly string $color,
-        public readonly string $username,
-        public readonly bool   $isDetonated = false,
-        public readonly ?int   $placedAt = null,
+        public readonly int     $idx,
+        public readonly bool    $flagged,
+        public readonly int     $playerId,
+        public readonly string  $color,
+        public readonly string  $username,
+        public readonly bool    $isDetonated = false,
+        public readonly ?int    $placedAt = null,
+        public readonly ?string $status = null,
     ) {}
 
     public function broadcastOn(): Channel

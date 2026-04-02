@@ -130,7 +130,15 @@ class GameBoard extends Model
 
     public function isWon(): bool
     {
-        return count($this->revealed ?? []) >= ($this->width * $this->height - count($this->mines ?? []));
+        $mines = $this->mines ?? [];
+        if (count($this->revealed ?? []) < ($this->width * $this->height - count($mines))) {
+            return false;
+        }
+        $flaggedSet = $this->flaggedIdxSet();
+        foreach ($mines as $mineIdx) {
+            if (!isset($flaggedSet[$mineIdx])) return false;
+        }
+        return true;
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────

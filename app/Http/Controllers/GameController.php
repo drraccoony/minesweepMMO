@@ -57,7 +57,7 @@ class GameController extends Controller
             'revealed'          => $board->revealed ?? [],
             'flagged'           => $flaggedForClient,
             'player_id'         => $player?->id,
-            'player'            => $player ? ['username' => $player->username, 'color' => $player->color, 'score' => $player->score, 'lifetime_score' => $player->lifetime_score] : null,
+            'player'            => $player ? ['username' => $player->username, 'color' => $player->color, 'score' => $player->score, 'lifetime_score' => $player->lifetime_score, 'win_flag_bonus' => $player->win_flag_bonus] : null,
             'timeout_until'     => $player ? Cache::get("minesweeper:timeout:{$player->id}") : null,
             'is_admin'          => (bool) session('admin_authed', false),
             'chording_enabled'  => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
@@ -125,8 +125,14 @@ class GameController extends Controller
             // then bail from the transaction (timeout is written to cache outside).
             if (array_key_exists($idx, $mineSet)) {
                 $board->flagged = array_merge($board->flagged ?? [], [[$idx, $player->id, time(), true]]);
+                if ($board->isWon()) $board->status = 'won';
                 $board->save();
-                return ['result' => ['__mine_hit' => true, 'idx' => $idx]];
+                $txData = ['result' => ['__mine_hit' => true, 'idx' => $idx], 'finalStatus' => $board->status];
+                if ($board->status === 'won') {
+                    $txData['flagged'] = $board->flagged;
+                    $txData['mineSet'] = array_flip($board->mines ?? []);
+                }
+                return $txData;
             }
 
             // Safe BFS reveal
@@ -139,11 +145,16 @@ class GameController extends Controller
             // Return raw chunks so events can be built post-transaction with the updated score
             $chunks = array_chunk($newCells, 500);
 
-            return [
+            $txData = [
                 'result' => ['ok' => true, 'status' => $board->status, 'cells' => $newCells],
                 'chunks' => $chunks,
                 'finalStatus' => $board->status,
             ];
+            if ($board->status === 'won') {
+                $txData['flagged'] = $board->flagged ?? [];
+                $txData['mineSet'] = array_flip($board->mines ?? []);
+            }
+            return $txData;
         });
 
         $result = $txResult['result'];
@@ -156,10 +167,14 @@ class GameController extends Controller
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
             $player->decrement('score', 3);
             $player->decrement('lifetime_score', 3);
+            $finalStatus = $txResult['finalStatus'] ?? 'playing';
+            if ($finalStatus === 'won') {
+                $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+            }
             $player->refresh();
-            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt));
+            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $player->score]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $player->score, 'status' => $finalStatus]);
         }
 
         // Return early for any other non-ok result (already_done, game_over, etc.)
@@ -184,6 +199,15 @@ class GameController extends Controller
             $newScore = $player->score;
         }
 
+        // On game win, award +1 per valid flag to each player who placed one
+        if ($txResult['finalStatus'] === 'won') {
+            $validFlagsByPlayer = $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+            if (isset($validFlagsByPlayer[$playerId])) {
+                $player->refresh();
+                $newScore = $player->score;
+            }
+        }
+
         foreach ($chunks as $i => $chunk) {
             $isLast = ($i === count($chunks) - 1);
             broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null));
@@ -191,6 +215,9 @@ class GameController extends Controller
 
         $result['newScore'] = $newScore;
         $result['bonusPoints'] = $bonusPoints;
+        if ($txResult['finalStatus'] === 'won') {
+            $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
+        }
         return response()->json($result);
     }
 
@@ -224,7 +251,7 @@ class GameController extends Controller
         $player->last_active_at = now();
         $player->save();
 
-        ['result' => $result, 'event' => $event] = DB::transaction(function () use ($x, $y, $playerId, $player) {
+        $txResult = DB::transaction(function () use ($x, $y, $playerId, $player) {
             $board = GameBoard::lockForUpdate()->firstOrFail();
 
             if ($board->status !== 'playing' && $board->status !== 'new') {
@@ -272,22 +299,40 @@ class GameController extends Controller
                 $isFlagged = true;
             }
             $board->flagged = $flaggedPairs;
+            $won = $isFlagged && $board->isWon();
+            if ($won) $board->status = 'won';
             $board->save();
 
             $color    = $isFlagged ? $player->color    : '';
             $username = $isFlagged ? $player->username  : '';
-            return [
-                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username, 'placedAt' => $isFlagged ? $placedAt : null],
-                'event'  => new CellFlagged($idx, $isFlagged, $playerId, $color, $username, false, $isFlagged ? $placedAt : null),
+            $txData = [
+                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username, 'placedAt' => $isFlagged ? $placedAt : null, 'status' => $board->status],
+                'event'  => new CellFlagged($idx, $isFlagged, $playerId, $color, $username, false, $isFlagged ? $placedAt : null, $board->status),
             ];
+            if ($won) {
+                $txData['wonFlagged'] = $board->flagged;
+                $txData['wonMineSet'] = array_flip($board->mines ?? []);
+            }
+            return $txData;
         });
+
+        $result = $txResult['result'];
+        $event  = $txResult['event'];
+
+        // On win triggered by this flag, award bonuses to all players
+        if ($result['ok'] && ($result['status'] ?? null) === 'won') {
+            $validFlagsByPlayer = $this->applyWinFlagBonuses($txResult['wonFlagged'], $txResult['wonMineSet']);
+            $player->refresh();
+            $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
+            $result['newScore']  = $player->score;
+        }
 
         if ($result['ok'] && $event) {
             broadcast($event);
         }
 
-        // Schedule auto-removal of bad flags after 10 minutes
-        if ($result['ok'] && ($result['flagged'] ?? false) && isset($result['placedAt'])) {
+        // Schedule auto-removal of bad flags after 10 minutes (only for non-winning flags)
+        if ($result['ok'] && ($result['flagged'] ?? false) && isset($result['placedAt']) && ($result['status'] ?? null) !== 'won') {
             AutoUnflagCell::dispatch($result['idx'], $playerId, $result['placedAt'])
                 ->delay(now()->addMinutes(10));
         }
@@ -382,8 +427,14 @@ class GameController extends Controller
 
                 if (isset($mineSet[$nIdx])) {
                     $board->flagged = array_merge($board->flagged ?? [], [[$nIdx, $player->id, time(), true]]);
+                    if ($board->isWon()) $board->status = 'won';
                     $board->save();
-                    return ['result' => ['__mine_hit' => true, 'idx' => $nIdx]];
+                    $txData = ['result' => ['__mine_hit' => true, 'idx' => $nIdx], 'finalStatus' => $board->status];
+                    if ($board->status === 'won') {
+                        $txData['flagged'] = $board->flagged;
+                        $txData['mineSet'] = array_flip($board->mines ?? []);
+                    }
+                    return $txData;
                 }
 
                 $newCells = $board->floodReveal($nx, $ny);
@@ -406,11 +457,16 @@ class GameController extends Controller
 
             $chunks = array_chunk($allNewCells, 500);
 
-            return [
+            $txData = [
                 'result' => ['ok' => true, 'status' => $board->status, 'cells' => $allNewCells],
                 'chunks' => $chunks,
                 'finalStatus' => $board->status,
             ];
+            if ($board->status === 'won') {
+                $txData['flagged'] = $board->flagged ?? [];
+                $txData['mineSet'] = array_flip($board->mines ?? []);
+            }
+            return $txData;
         });
 
         $result = $txResult['result'];
@@ -421,10 +477,14 @@ class GameController extends Controller
             Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
             $player->decrement('score', 3);
             $player->decrement('lifetime_score', 3);
+            $finalStatus = $txResult['finalStatus'] ?? 'playing';
+            if ($finalStatus === 'won') {
+                $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+            }
             $player->refresh();
-            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt));
+            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color));
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $player->score]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $player->score, 'status' => $finalStatus]);
         }
 
         if (!($result['ok'] ?? false)) {
@@ -447,6 +507,15 @@ class GameController extends Controller
             $newScore = $player->score;
         }
 
+        // On game win, award +1 per valid flag to each player who placed one
+        if ($txResult['finalStatus'] === 'won') {
+            $validFlagsByPlayer = $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+            if (isset($validFlagsByPlayer[$playerId])) {
+                $player->refresh();
+                $newScore = $player->score;
+            }
+        }
+
         foreach ($chunks as $i => $chunk) {
             $isLast = ($i === count($chunks) - 1);
             broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null));
@@ -454,6 +523,9 @@ class GameController extends Controller
 
         $result['newScore'] = $newScore;
         $result['bonusPoints'] = $bonusPoints;
+        if ($txResult['finalStatus'] === 'won') {
+            $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
+        }
         return response()->json($result);
     }
 
@@ -478,7 +550,7 @@ class GameController extends Controller
 
         $player->cursor_x       = is_numeric($x) && $x >= 0 ? (int) $x : null;
         $player->cursor_y       = is_numeric($y) && $y >= 0 ? (int) $y : null;
-        $player->last_active_at = now();
+        //$player->last_active_at = now();
         $player->save();
 
         $ttl    = config('game.cursor_ttl', 60);
@@ -559,11 +631,34 @@ class GameController extends Controller
         DB::transaction(function () use (&$board) {
             GameBoard::query()->delete();
             $board = GameBoard::createFresh();
-            Player::query()->update(['score' => 0, 'cells_cleared' => 0]);
+            Player::query()->update(['score' => 0, 'cells_cleared' => 0, 'win_flag_bonus' => null]);
         });
 
         broadcast(new GameReset($board->width, $board->height, $board->mine_count));
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Award +1 score per valid flag to each player at game end.
+     * Sets win_flag_bonus for every player (0 if none).
+     * Returns the per-player bonus map so callers can read the triggering player's amount.
+     */
+    private function applyWinFlagBonuses(array $flagged, array $mineSet): array
+    {
+        $validFlagsByPlayer = [];
+        foreach ($flagged as $flag) {
+            [$flagIdx, $flagPlayerId] = $flag;
+            if (isset($mineSet[$flagIdx])) {
+                $validFlagsByPlayer[$flagPlayerId] = ($validFlagsByPlayer[$flagPlayerId] ?? 0) + 1;
+            }
+        }
+        Player::query()->update(['win_flag_bonus' => 0]);
+        foreach ($validFlagsByPlayer as $fpId => $count) {
+            Player::where('id', $fpId)->increment('score', $count);
+            Player::where('id', $fpId)->increment('lifetime_score', $count);
+            Player::where('id', $fpId)->update(['win_flag_bonus' => $count]);
+        }
+        return $validFlagsByPlayer;
     }
 }

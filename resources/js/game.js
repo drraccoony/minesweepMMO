@@ -37,6 +37,8 @@ const state = {
     chordingEnabled: true,         // toggled by admin; prevents/allows chording
     myScore:        0,             // score for the current game
     myLifetimeScore: 0,            // cumulative score across all games
+    myRevealScore:  0,             // cells+milestone pts only (excludes end-game flag bonus)
+    winFlagBonus:   null,          // null = unknown; number = pts from valid flags at game end
 };
 
 let cursorRefreshTimer = null;
@@ -553,9 +555,13 @@ async function apiReveal(x, y) {
             state.flagged.set(idx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(idx);
             addDetonation(idx);
-            if (data.newScore != null) {
-                state.myScore = data.newScore;
-                updatePlayerHUD();
+            if (data.newScore != null) { state.myScore = data.newScore; updatePlayerHUD(); }
+            if (data.status === 'won') {
+                state.status = 'won';
+                state.winFlagBonus  = 0; // triggering player gets no flag bonus (they hit a mine)
+                state.myRevealScore = state.myScore;
+                showWinBanner();
+                showWinSummary();
             }
             render();
         }
@@ -576,6 +582,14 @@ async function apiFlag(x, y) {
     }
     if (data.flagged) state.flagged.set(data.idx, { color: data.color, username: data.username, placedAt: data.placedAt ?? null });
     else              state.flagged.delete(data.idx);
+    if (data.status === 'won') {
+        state.status = 'won';
+        state.winFlagBonus  = data.flagBonus ?? 0;
+        state.myRevealScore = (data.newScore ?? state.myScore) - state.winFlagBonus;
+        if (data.newScore != null) { state.myScore = data.newScore; updatePlayerHUD(); }
+        showWinBanner();
+        showWinSummary();
+    }
     render();
     updateHUD();
 }
@@ -617,9 +631,13 @@ async function apiChord(x, y) {
             state.flagged.set(data.mineIdx, { color: state.myPlayerColor ?? '#ef4444', username: state.myPlayerName ?? '', placedAt: data.triggeredAt ?? Math.floor(Date.now() / 1000) });
             state.detonatedFlags.add(data.mineIdx);
             addDetonation(data.mineIdx);
-            if (data.newScore != null) {
-                state.myScore = data.newScore;
-                updatePlayerHUD();
+            if (data.newScore != null) { state.myScore = data.newScore; updatePlayerHUD(); }
+            if (data.status === 'won') {
+                state.status = 'won';
+                state.winFlagBonus  = 0;
+                state.myRevealScore = state.myScore;
+                showWinBanner();
+                showWinSummary();
             }
             render();
         }
@@ -642,13 +660,17 @@ function applyReveal(data) {
             state.flagged.delete(idx);
         }
     }
+    if (data.newScore != null) {
+        const flagBonus = data.flagBonus ?? 0;
+        state.myRevealScore += (data.newScore - state.myScore - flagBonus);
+        if (data.status === 'won') state.winFlagBonus = flagBonus;
+        state.myScore = data.newScore;
+        updatePlayerHUD();
+    }
     state.status = data.status ?? state.status;
     if (data.status === 'won') {
         showWinBanner();
-    }
-    if (data.newScore != null) {
-        state.myScore = data.newScore;
-        updatePlayerHUD();
+        showWinSummary();
     }
     if (data.bonusPoints > 0) {
         showToast(`🎯 +${data.bonusPoints} bonus pts (every 5th clear)!`);
@@ -689,6 +711,8 @@ function clearLocalState() {
     state.myTimeoutUntil = null;
     state.status = 'new';
     state.myScore = 0;
+    state.myRevealScore = 0;
+    state.winFlagBonus = null;
     hideTimeoutOverlay();
 }
 
@@ -704,8 +728,13 @@ async function loadState() {
     state.myPlayerId    = data.player_id ?? null;
     state.isAdmin       = data.is_admin   ?? false;
     state.chordingEnabled = data.chording_enabled ?? true;
-    state.myScore        = data.player?.score          ?? 0;
-    state.myLifetimeScore = data.player?.lifetime_score ?? 0;
+    state.myScore         = data.player?.score           ?? 0;
+    state.myLifetimeScore = data.player?.lifetime_score  ?? 0;
+    // Reconstruct win breakdown from persisted DB value (survives refresh/reconnect)
+    if (data.status === 'won' && data.player?.win_flag_bonus != null) {
+        state.winFlagBonus  = data.player.win_flag_bonus;
+        state.myRevealScore = state.myScore - state.winFlagBonus;
+    }
 
     for (const [idx, count] of data.revealed ?? []) {
         state.revealed.set(idx, count);
@@ -730,6 +759,7 @@ async function loadState() {
 
     if (data.status === 'won') {
         showWinBanner();
+        showWinSummary(); // winFlagBonus is null here (breakdown unavailable after reconnect)
     } else {
         hideWinBanner();
     }
@@ -771,10 +801,8 @@ function setupEcho() {
                 state.revealed.set(idx, count);
                 state.flagged.delete(idx);
             }
+            const wasWon = state.status === 'won';
             state.status = e.status ?? state.status;
-            if (e.status === 'won') {
-                showWinBanner();
-            }
             if (e.playerId && e.playerId !== state.myPlayerId) {
                 recordCursor(e.playerId, e.ox, e.oy, e.color, e.username);
             }
@@ -782,6 +810,24 @@ function setupEcho() {
             if (e.playerId === state.myPlayerId && e.newScore != null) {
                 state.myScore = e.newScore;
                 updatePlayerHUD();
+            }
+            // On first win event: show banner + summary (non-triggering players fetch updated score)
+            if (!wasWon && e.status === 'won') {
+                showWinBanner();
+                if (e.playerId !== state.myPlayerId && state.myPlayerId) {
+                    fetch('/game/state', { headers: { Accept: 'application/json' } })
+                        .then(r => r.json())
+                        .then(d => {
+                            const newTotal = d.player?.score ?? state.myScore;
+                            state.winFlagBonus = Math.max(0, newTotal - state.myRevealScore);
+                            state.myScore = newTotal;
+                            state.myLifetimeScore = d.player?.lifetime_score ?? state.myLifetimeScore;
+                            updatePlayerHUD();
+                            showWinSummary();
+                        });
+                } else {
+                    showWinSummary();
+                }
             }
             render();
             updateHUD();
@@ -798,6 +844,25 @@ function setupEcho() {
                 const cx = e.idx % state.width;
                 const cy = Math.floor(e.idx / state.width);
                 recordCursor(e.playerId, cx, cy, e.color, e.username);
+            }
+            // Win triggered by someone else's flag or detonation
+            if (e.status === 'won' && state.status !== 'won') {
+                state.status = 'won';
+                showWinBanner();
+                if (state.myPlayerId) {
+                    fetch('/game/state', { headers: { Accept: 'application/json' } })
+                        .then(r => r.json())
+                        .then(d => {
+                            const newTotal = d.player?.score ?? state.myScore;
+                            state.winFlagBonus  = Math.max(0, newTotal - state.myRevealScore);
+                            state.myScore       = newTotal;
+                            state.myLifetimeScore = d.player?.lifetime_score ?? state.myLifetimeScore;
+                            updatePlayerHUD();
+                            showWinSummary();
+                        });
+                } else {
+                    showWinSummary();
+                }
             }
             render();
             updateHUD();
@@ -848,6 +913,7 @@ function setupEcho() {
             pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
             initMinimap();
             hideWinBanner();
+            hideWinSummary();
             render();
             updateHUD();
             // Score is reset to 0 on new game; update HUD if player is registered
@@ -945,6 +1011,29 @@ function showWinBanner() {
 function hideWinBanner() {
     document.getElementById('win-banner').classList.add('hidden');
     updateHUD();
+}
+
+// ─── Win summary modal ───────────────────────────────────────────────────────
+
+function showWinSummary() {
+    const modal = document.getElementById('win-summary');
+    const breakdown = document.getElementById('win-score-breakdown');
+
+    // Show score breakdown only when we have tracking data for this session
+    if (state.myPlayerId && state.winFlagBonus !== null) {
+        document.getElementById('win-reveal-pts').textContent = state.myRevealScore.toLocaleString();
+        document.getElementById('win-flag-pts').textContent   = `+${state.winFlagBonus.toLocaleString()}`;
+        document.getElementById('win-total-pts').textContent  = state.myScore.toLocaleString();
+        breakdown.classList.remove('hidden');
+    } else {
+        breakdown.classList.add('hidden');
+    }
+
+    modal.classList.remove('hidden');
+}
+
+function hideWinSummary() {
+    document.getElementById('win-summary').classList.add('hidden');
 }
 
 // ─── General overlay ─────────────────────────────────────────────────────────
@@ -1974,3 +2063,10 @@ setupHelp();
 setupMobile();
 loadMinimapSetting();
 loadState();
+
+// Win summary dismiss on backdrop click
+document.getElementById('win-summary').addEventListener('click', (e) => {
+    if (e.target === document.getElementById('win-summary') || !document.getElementById('win-summary-card').contains(e.target)) {
+        hideWinSummary();
+    }
+});
