@@ -773,6 +773,19 @@ async function loadState() {
             return; // stay in spectator mode, don't flash onboarding again
         }
         const saved = loadPlayerLocal();
+        // If we have stored credentials, try to silently rejoin before showing the modal
+        if (saved?.username && saved?.password) {
+            const rejoinData = await apiPost('/player/rejoin', { username: saved.username, password: saved.password });
+            if (rejoinData?.ok) {
+                state.myPlayerId    = rejoinData.player_id;
+                state.myPlayerName  = rejoinData.username;
+                state.myPlayerColor = rejoinData.color;
+                savePlayerLocal(rejoinData.username, rejoinData.color, saved.password);
+                updatePlayerHUD();
+                updateHUD();
+                return;
+            }
+        }
         showOnboarding(saved ? 'return' : 'new');
         return;
     }
