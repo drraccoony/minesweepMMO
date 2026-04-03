@@ -1,25 +1,23 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin — MinesweepOnline</title>
-    @vite(['resources/css/app.css'])
-</head>
-<body class="min-h-screen bg-slate-900 text-slate-100 flex items-center justify-center p-4">
+@extends('layouts.admin')
 
-<div class="w-full max-w-md">
-    <h1 class="text-2xl font-bold text-emerald-400 mb-1">MinesweepOnline</h1>
-    <p class="text-slate-400 text-sm mb-6">Admin Panel</p>
+@section('title', 'Admin')
+@section('container-class', 'max-w-4xl')
+
+@section('footer-left')
+    @if ($authed)
+        <a href="{{ route('admin.private-games') }}"
+           class="text-sm text-emerald-400 hover:text-emerald-300 transition">
+            Manage Private Games →
+        </a>
+    @endif
+@endsection
+
+@section('content')
 
     @if (!$authed)
         {{-- Login form --}}
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
             <h2 class="text-lg font-semibold mb-4">Sign in</h2>
-
-            @if ($errors->has('password'))
-                <p class="text-red-400 text-sm mb-4">{{ $errors->first('password') }}</p>
-            @endif
 
             <form method="POST" action="{{ route('admin.login') }}">
                 @csrf
@@ -37,31 +35,7 @@
         </div>
 
     @else
-        {{-- Admin panel --}}
-        @if (session('success'))
-            <div class="mb-4 px-4 py-3 rounded-lg bg-emerald-900/60 border border-emerald-700 text-emerald-300 text-sm">
-                {{ session('success') }}
-            </div>
-        @endif
-
-        @if (session('reset_info'))
-            <div class="mb-4 px-4 py-3 rounded-lg bg-amber-900/60 border border-amber-600 text-amber-200 text-sm">
-                Password reset for <strong>{{ session('reset_info.username') }}</strong>.
-                New password: <code class="font-mono tracking-widest text-amber-100 bg-amber-950/60 px-2 py-0.5 rounded">{{ session('reset_info.password') }}</code>
-                — share this with the player, it won't be shown again.
-            </div>
-        @endif
-
-        @if ($errors->any())
-            <div class="mb-4 px-4 py-3 rounded-lg bg-red-900/60 border border-red-700 text-red-300 text-sm">
-                <ul class="list-disc list-inside space-y-1">
-                    @foreach ($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            </div>
-        @endif
-
+        {{-- Create New Game --}}
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
             <h2 class="text-lg font-semibold mb-4">Create New Game</h2>
 
@@ -109,7 +83,7 @@
             </form>
         </div>
 
-        {{-- Chording toggle --}}
+        {{-- Game Settings --}}
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
             <h2 class="text-lg font-semibold mb-1">Game Settings</h2>
             <p class="text-slate-400 text-sm mb-4">Live toggles that take effect immediately for all players.</p>
@@ -131,6 +105,28 @@
                                        ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
                                        : 'bg-slate-600 hover:bg-slate-500 text-slate-200' }}">
                         {{ $chordingEnabled ? 'Enabled' : 'Disabled' }}
+                    </button>
+                </form>
+            </div>
+
+            <div class="border-t border-slate-700 my-2"></div>
+
+            <div class="flex items-center justify-between gap-4">
+                <div>
+                    <p class="font-medium text-slate-100">Private Rooms</p>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Allow players to create private game rooms with invite links.
+                        When disabled, the button is hidden and the create endpoint is blocked.
+                    </p>
+                </div>
+                <form method="POST" action="{{ route('admin.toggle-private-rooms') }}" class="shrink-0">
+                    @csrf
+                    <button type="submit"
+                            class="px-4 py-1.5 rounded-lg text-sm font-semibold transition
+                                   {{ $privateRoomsEnabled
+                                       ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                                       : 'bg-slate-600 hover:bg-slate-500 text-slate-200' }}">
+                        {{ $privateRoomsEnabled ? 'Enabled' : 'Disabled' }}
                     </button>
                 </form>
             </div>
@@ -191,15 +187,11 @@
             @endif
         </div>
 
-        <form method="POST" action="{{ route('admin.logout') }}" class="text-center">
-            @csrf
-            <button type="submit" class="text-sm text-slate-500 hover:text-slate-300 transition">
-                Sign out
-            </button>
-        </form>
     @endif
-</div>
 
+@endsection
+
+@push('scripts')
 <script>
     (function () {
         const w   = document.getElementById('width');
@@ -217,6 +209,4 @@
         update();
     })();
 </script>
-
-</body>
-</html>
+@endpush

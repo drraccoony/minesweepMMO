@@ -16,9 +16,11 @@ class AutoUnflagCell implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public function __construct(
-        private readonly int $idx,
-        private readonly int $playerId,
-        private readonly int $placedAt,
+        private readonly int    $idx,
+        private readonly int    $playerId,
+        private readonly int    $placedAt,
+        private readonly int    $boardId,
+        private readonly string $channel = 'game',
     ) {}
 
     /**
@@ -30,7 +32,7 @@ class AutoUnflagCell implements ShouldQueue
         $removed = false;
 
         DB::transaction(function () use (&$removed) {
-            $board = GameBoard::lockForUpdate()->first();
+            $board = GameBoard::where('id', $this->boardId)->lockForUpdate()->first();
             if (!$board || $board->status !== 'playing') {
                 return;
             }
@@ -64,7 +66,7 @@ class AutoUnflagCell implements ShouldQueue
         });
 
         if ($removed) {
-            broadcast(new CellFlagged($this->idx, false, $this->playerId, '', ''));
+            broadcast(new CellFlagged($this->idx, false, $this->playerId, '', '', false, null, null, $this->channel));
         }
     }
 }

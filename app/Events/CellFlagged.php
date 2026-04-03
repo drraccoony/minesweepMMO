@@ -17,13 +17,14 @@ class CellFlagged implements ShouldBroadcastNow
         public readonly string  $color,
         public readonly string  $username,
         public readonly bool    $isDetonated = false,
-        public readonly ?int    $placedAt = null,
-        public readonly ?string $status = null,
+        public readonly ?int    $placedAt    = null,
+        public readonly ?string $status      = null,
+        public readonly string  $channel     = 'game',
     ) {}
 
     public function broadcastOn(): Channel
     {
-        return new Channel('game');
+        return new Channel($this->channel);
     }
 
     public function broadcastAs(): string

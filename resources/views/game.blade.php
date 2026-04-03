@@ -33,7 +33,7 @@
     <meta name="twitter:image" content="{{ asset('images/thumb2.png') }}">
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -57,6 +57,20 @@
                 class="hidden text-lg font-mono text-emerald-400 shrink-0 tabular-nums cursor-pointer select-none"
                 title="Click for score breakdown">
             </span>
+            {{-- Private room indicator — shown when on a private room URL --}}
+            @if(!empty($roomSlug))
+            <span class="text-xs bg-slate-700 text-slate-300 px-2 py-0.5 rounded-full shrink-0 select-none">
+                🔒 Private Room
+            </span>
+            @endif
+            {{-- Create private game button — hidden until player is logged in; not shown inside a room --}}
+            @if(empty($roomSlug))
+            <button id="btn-create-room"
+                class="hidden w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
+                title="Create private game">
+                🔒
+            </button>
+            @endif
             {{-- Players button --}}
             <button id="btn-players"
                 class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
@@ -241,6 +255,84 @@
             <p class="text-center text-slate-600 text-xs mt-1">Click anywhere to dismiss</p>
         </div>
     </div>
+
+    {{-- Create Private Game modal --}}
+    @if(empty($roomSlug))
+    <div id="create-room-overlay"
+         class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center">
+        <div class="bg-slate-800 border border-slate-600 rounded-xl p-6 w-full max-w-md mx-4 space-y-4">
+            <h2 class="text-lg font-bold text-white">Private Games</h2>
+
+            {{-- Previous rooms list — populated by JS --}}
+            <div id="room-list-section" class="hidden space-y-2">
+                <div class="text-xs text-slate-500 uppercase tracking-wide">Your rooms</div>
+                <div id="room-list" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
+                <div class="border-t border-slate-700"></div>
+            </div>
+
+            {{-- Form step --}}
+            <div id="create-room-form" class="space-y-3">
+                <button id="room-new-btn"
+                        class="w-full px-4 py-2 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-semibold rounded transition text-sm">
+                    + New Room
+                </button>
+
+                <div id="room-form-fields" class="hidden space-y-3">
+                    <div class="text-xs text-slate-500 uppercase tracking-wide">New room options</div>
+                    <div>
+                        <label class="block text-sm text-slate-300 mb-1">Width <span class="text-slate-500">(10–500)</span></label>
+                        <input id="room-width" type="number" min="10" max="500" value="80"
+                               class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-slate-300 mb-1">Height <span class="text-slate-500">(10–500)</span></label>
+                        <input id="room-height" type="number" min="10" max="500" value="40"
+                               class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-slate-300 mb-1">Mine density <span class="text-slate-500">(%)</span></label>
+                        <input id="room-mines" type="number" min="1" max="90" value="18"
+                               class="w-full bg-slate-700 border border-slate-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <p id="room-create-error" class="hidden text-red-400 text-sm"></p>
+                    <div class="flex gap-2 pt-1">
+                        <button id="room-create-btn"
+                                class="flex-1 px-4 py-2 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-semibold rounded transition text-sm">
+                            Create Room
+                        </button>
+                        <button id="room-cancel-btn"
+                                class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition text-sm">
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Result step --}}
+            <div id="create-room-result" class="hidden space-y-3">
+                <p class="text-sm text-slate-300">Room created! Share this invite link:</p>
+                <div class="flex gap-2">
+                    <input id="room-invite-url" type="text" readonly
+                           class="flex-1 bg-slate-900 border border-slate-600 rounded px-3 py-2 text-emerald-400 text-sm font-mono focus:outline-none cursor-text min-w-0">
+                    <button id="room-copy-btn"
+                            class="shrink-0 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition text-sm">
+                        Copy
+                    </button>
+                </div>
+                <div class="flex gap-2">
+                    <a id="room-open-link" href="#" target="_blank"
+                       class="flex-1 text-center px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white font-semibold rounded transition text-sm">
+                        Open Room
+                    </a>
+                    <button id="room-close-btn"
+                            class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition text-sm">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
 
     {{-- General overlay (unused for win — kept for future use) --}}
     <div id="overlay" class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">

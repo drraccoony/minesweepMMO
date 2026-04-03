@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\GameReset;
+use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
 use Illuminate\Http\RedirectResponse;
@@ -31,10 +32,11 @@ class AdminController extends Controller
             }
         }
         return view('admin', [
-            'authed'          => $authed,
-            'players'         => $players,
-            'flagCounts'      => $flagCounts,
-            'chordingEnabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+            'authed'               => $authed,
+            'players'              => $players,
+            'flagCounts'           => $flagCounts,
+            'chordingEnabled'      => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+            'privateRoomsEnabled'  => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
         ]);
     }
 
@@ -100,6 +102,65 @@ class AdminController extends Controller
 
         $label = $current ? 'disabled' : 'enabled';
         return redirect()->route('admin')->with('success', "Chording {$label}.");
+    }
+
+    public function privateGames(Request $request): \Illuminate\View\View|\Illuminate\Http\RedirectResponse
+    {
+        if (!session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        $rooms = GameBoard::whereNotNull('slug')
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(function (GameBoard $board) {
+                $owner = $board->owner_id ? Player::find($board->owner_id) : null;
+                $playerCount = BoardScore::where('board_id', $board->id)->count();
+                $topScore    = BoardScore::where('board_id', $board->id)->max('score') ?? 0;
+                return (object) [
+                    'id'           => $board->id,
+                    'slug'         => $board->slug,
+                    'width'        => $board->width,
+                    'height'       => $board->height,
+                    'mine_count'   => $board->mine_count,
+                    'status'       => $board->status,
+                    'created_at'   => $board->created_at,
+                    'owner'        => $owner,
+                    'player_count' => $playerCount,
+                    'top_score'    => $topScore,
+                    'url'          => route('room.show', ['room' => $board->slug]),
+                ];
+            });
+
+        return view('admin-private-games', ['rooms' => $rooms]);
+    }
+
+    public function deleteRoom(Request $request, string $room): RedirectResponse
+    {
+        if (!session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $board = GameBoard::where('slug', $room)->firstOrFail();
+        DB::transaction(function () use ($board) {
+            BoardScore::where('board_id', $board->id)->delete();
+            $board->delete();
+        });
+
+        return redirect()->route('admin.private-games')->with('success', "Room {$room} deleted.");
+    }
+
+    public function togglePrivateRooms(Request $request): RedirectResponse
+    {
+        if (!session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $current = Cache::get('minesweeper:private_rooms_enabled', true);
+        Cache::forever('minesweeper:private_rooms_enabled', !$current);
+
+        $label = $current ? 'disabled' : 'enabled';
+        return redirect()->route('admin')->with('success', "Private rooms {$label}.");
     }
 
     public function resetPassword(Request $request): RedirectResponse

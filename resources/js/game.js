@@ -41,6 +41,10 @@ const state = {
     winFlagBonus:   null,          // null = unknown; number = pts from valid flags at game end
 };
 
+// ─── Routing ─────────────────────────────────────────────────────────────────
+/** Base path for all game API calls. '/game' for the public board, '/room/{slug}' for private rooms. */
+const API_PREFIX = window.ROOM_SLUG ? `/room/${window.ROOM_SLUG}` : '/game';
+
 let cursorRefreshTimer = null;
 let lastCursorCell = null;
 let cursorAnimFrame = null;
@@ -96,7 +100,7 @@ function startCursorPoll() {
     const intervalMs = (window.GAME_CURSOR_INTERVAL ?? 3) * 1000;
     cursorPollTimer = setInterval(async () => {
         if (!state.myPlayerId || lastCursorCell === null) return;
-        const data = await apiPost('/game/cursor', { x: lastCursorCell.x, y: lastCursorCell.y });
+        const data = await apiPost(`${API_PREFIX}/cursor`, { x: lastCursorCell.x, y: lastCursorCell.y });
         if (!data.ok) return;
         for (const c of data.cursors ?? []) {
             recordCursor(c.playerId, c.x, c.y, c.color, c.username);
@@ -544,7 +548,7 @@ async function apiReveal(x, y) {
     const idx = y * state.width + x;
     if (state.revealed.has(idx) || state.flagged.has(idx)) return;
 
-    const data = await apiPost(`/game/reveal/${x}/${y}`);
+    const data = await apiPost(`${API_PREFIX}/reveal/${x}/${y}`);
     if (!data.ok) {
         // Mine hit (reason: 'mine') or server-enforced timeout rejection
         if (data.reason === 'mine' || data.reason === 'timeout') {
@@ -595,7 +599,7 @@ async function apiFlag(x, y) {
         updateHUD();
     }
 
-    const data = await apiPost(`/game/flag/${x}/${y}`);
+    const data = await apiPost(`${API_PREFIX}/flag/${x}/${y}`);
     if (!data.ok) {
         // Revert the optimistic change
         if (canOptimistic) {
@@ -650,7 +654,7 @@ async function apiChord(x, y) {
         return;
     }
 
-    const data = await apiPost(`/game/chord/${x}/${y}`);
+    const data = await apiPost(`${API_PREFIX}/chord/${x}/${y}`);
     if (!data.ok) {
         if (data.reason === 'mine' || data.reason === 'timeout') {
             applyTimeout(data.until);
@@ -746,8 +750,13 @@ function clearLocalState() {
 }
 
 async function loadState() {
-    const res  = await fetch('/game/state', { headers: { Accept: 'application/json' } });
+    const res  = await fetch(`${API_PREFIX}/state`, { headers: { Accept: 'application/json' } });
     const data = await res.json();
+
+    if (!res.ok) {
+        console.error('Failed to load game state:', res.status, data?.message ?? data);
+        return;
+    }
 
     clearLocalState();
     state.width         = data.width;
@@ -756,7 +765,9 @@ async function loadState() {
     state.status        = data.status;
     state.myPlayerId    = data.player_id ?? null;
     state.isAdmin       = data.is_admin   ?? false;
-    state.chordingEnabled = data.chording_enabled ?? true;
+    state.chordingEnabled     = data.chording_enabled      ?? true;
+    state.privateRoomsEnabled = data.private_rooms_enabled ?? true;
+    document.getElementById('btn-create-room')?.classList.toggle('hidden', !state.privateRoomsEnabled);
     state.myScore         = data.player?.score           ?? 0;
     state.myLifetimeScore = data.player?.lifetime_score  ?? 0;
     // Reconstruct win breakdown from persisted DB value (survives refresh/reconnect)
@@ -838,7 +849,7 @@ async function loadState() {
 // ─── WebSocket listeners ─────────────────────────────────────────────────────
 
 function setupEcho() {
-    window.Echo.channel('game')
+    window.Echo.channel(window.BOARD_CHANNEL ?? 'game')
         .listen('.cells.revealed', (e) => {
             if (!Array.isArray(e.cells)) return;
             for (const [idx, count] of e.cells) {
@@ -859,7 +870,7 @@ function setupEcho() {
             if (!wasWon && e.status === 'won') {
                 showWinBanner();
                 if (e.playerId !== state.myPlayerId && state.myPlayerId) {
-                    fetch('/game/state', { headers: { Accept: 'application/json' } })
+                    fetch(`${API_PREFIX}/state`, { headers: { Accept: 'application/json' } })
                         .then(r => r.json())
                         .then(d => {
                             const newTotal = d.player?.score ?? state.myScore;
@@ -894,7 +905,7 @@ function setupEcho() {
                 state.status = 'won';
                 showWinBanner();
                 if (state.myPlayerId) {
-                    fetch('/game/state', { headers: { Accept: 'application/json' } })
+                    fetch(`${API_PREFIX}/state`, { headers: { Accept: 'application/json' } })
                         .then(r => r.json())
                         .then(d => {
                             const newTotal = d.player?.score ?? state.myScore;
@@ -1258,6 +1269,11 @@ function updatePlayerHUD() {
     btn.style.background = color;
     btn.style.color      = isLightColor(color) ? '#0f172a' : '#ffffff';
     btn.classList.remove('hidden');
+
+    // Show the "Create Private Game" button once the player is logged in (if enabled)
+    if (state.privateRoomsEnabled) {
+        document.getElementById('btn-create-room')?.classList.remove('hidden');
+    }
 
     const scoreEl = document.getElementById('hud-score');
     if (scoreEl) {
@@ -1690,7 +1706,7 @@ async function openPlayersModal() {
 
     let top5 = [], myRank = null, players = [];
     try {
-        const res  = await fetch('/game/players', { headers: { Accept: 'application/json' } });
+        const res  = await fetch(`${API_PREFIX}/players`, { headers: { Accept: 'application/json' } });
         const data = await res.json();
         top5    = data.top5    ?? [];
         myRank  = data.my_rank ?? null;
@@ -2201,6 +2217,142 @@ function setupMobile() {
     }
 }
 
+// ─── Create Private Room ─────────────────────────────────────────────────────
+
+function setupCreateRoom() {
+    const overlay        = document.getElementById('create-room-overlay');
+    if (!overlay) return; // Not present on room pages
+
+    const btn            = document.getElementById('btn-create-room');
+    const cancelBtn      = document.getElementById('room-cancel-btn');
+    const createBtn      = document.getElementById('room-create-btn');
+    const closeBtn       = document.getElementById('room-close-btn');
+    const copyBtn        = document.getElementById('room-copy-btn');
+    const errorEl        = document.getElementById('room-create-error');
+    const formEl         = document.getElementById('create-room-form');
+    const resultEl       = document.getElementById('create-room-result');
+    const urlInput       = document.getElementById('room-invite-url');
+    const openLink       = document.getElementById('room-open-link');
+    const roomListSec    = document.getElementById('room-list-section');
+    const roomList       = document.getElementById('room-list');
+    const roomNewBtn     = document.getElementById('room-new-btn');
+    const roomFormFields = document.getElementById('room-form-fields');
+
+    async function loadMyRooms() {
+        if (!roomList) return;
+        try {
+            const res  = await fetch('/room/my-rooms', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const data = await res.json();
+            if (!data.ok || !data.rooms.length) {
+                roomListSec?.classList.add('hidden');
+                return;
+            }
+            roomList.innerHTML = data.rooms.map(r => {
+                const label = `${r.width}×${r.height} · ${r.mine_count} mines`;
+                const badge = r.status === 'active'
+                    ? '<span class="text-emerald-400">active</span>'
+                    : `<span class="text-slate-500">${r.status}</span>`;
+                return `<div class="flex items-center justify-between gap-2 text-sm">
+                    <span class="truncate text-slate-300">${label} ${badge}</span>
+                    <span class="flex gap-1 shrink-0">
+                        <a href="${r.url}" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-xs text-slate-200">Join</a>
+                        <button data-copy-url="${r.url}" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-xs text-slate-200">Copy</button>
+                    </span>
+                </div>`;
+            }).join('');
+            roomListSec?.classList.remove('hidden');
+        } catch {
+            roomListSec?.classList.add('hidden');
+        }
+    }
+
+    // Event delegation for copy buttons in the room list
+    roomList?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-copy-url]');
+        if (!btn) return;
+        const url = btn.dataset.copyUrl;
+        navigator.clipboard.writeText(url).then(() => {
+            const orig = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = orig; }, 2000);
+        });
+    });
+
+    function collapseNewRoom() {
+        roomFormFields?.classList.add('hidden');
+        roomNewBtn?.classList.remove('hidden');
+        errorEl.classList.add('hidden');
+        errorEl.textContent = '';
+        createBtn.disabled = false;
+        createBtn.textContent = 'Create Room';
+    }
+    function openModal() {
+        formEl.classList.remove('hidden');
+        resultEl.classList.add('hidden');
+        collapseNewRoom();
+        overlay.classList.remove('hidden');
+        loadMyRooms();
+    }
+    function closeModal() { overlay.classList.add('hidden'); }
+
+    roomNewBtn?.addEventListener('click', () => {
+        roomNewBtn.classList.add('hidden');
+        roomFormFields?.classList.remove('hidden');
+    });
+
+    btn?.addEventListener('click', openModal);
+    cancelBtn?.addEventListener('click', collapseNewRoom);
+    closeBtn?.addEventListener('click', closeModal);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+
+    createBtn?.addEventListener('click', async () => {
+        const width  = parseInt(document.getElementById('room-width').value, 10);
+        const height = parseInt(document.getElementById('room-height').value, 10);
+        const mines  = parseFloat(document.getElementById('room-mines').value);
+
+        if (!width || !height || !mines
+            || width  < 10 || width  > 500
+            || height < 10 || height > 500
+            || mines  < 1  || mines  > 90) {
+            errorEl.textContent = 'Invalid settings. Width/height: 10–500, Mine %: 1–90.';
+            errorEl.classList.remove('hidden');
+            return;
+        }
+
+        createBtn.disabled    = true;
+        createBtn.textContent = 'Creating…';
+        errorEl.classList.add('hidden');
+
+        const data = await apiPost('/room', { width, height, mine_pct: mines });
+        createBtn.disabled    = false;
+        createBtn.textContent = 'Create Room';
+
+        if (!data.ok) {
+            errorEl.textContent = data.reason === 'no_session'
+                ? 'You must be logged in to create a private room.'
+                : data.reason === 'private_rooms_disabled'
+                    ? 'Private rooms are currently disabled by the admin.'
+                    : 'Failed to create room — please try again.';
+            errorEl.classList.remove('hidden');
+            return;
+        }
+
+        urlInput.value = data.url;
+        openLink.href  = data.url;
+        formEl.classList.add('hidden');
+        resultEl.classList.remove('hidden');
+        // Refresh the room list so the new room appears next time the form step is shown
+        loadMyRooms();
+    });
+
+    copyBtn?.addEventListener('click', () => {
+        navigator.clipboard.writeText(urlInput.value).then(() => {
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
+        });
+    });
+}
+
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
 resize();
@@ -2211,6 +2363,7 @@ setupPlayersModal();
 setupHelp();
 setupMobile();
 setupScorePanel();
+setupCreateRoom();
 loadMinimapSetting();
 loadState();
 

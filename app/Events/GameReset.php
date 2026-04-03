@@ -11,14 +11,15 @@ class GameReset implements ShouldBroadcastNow
     use SerializesModels;
 
     public function __construct(
-        public readonly int $width,
-        public readonly int $height,
-        public readonly int $mineCount,
+        public readonly int    $width,
+        public readonly int    $height,
+        public readonly int    $mineCount,
+        public readonly string $channel = 'game',
     ) {}
 
     public function broadcastOn(): Channel
     {
-        return new Channel('game');
+        return new Channel($this->channel);
     }
 
     public function broadcastAs(): string

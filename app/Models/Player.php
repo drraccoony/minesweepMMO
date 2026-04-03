@@ -17,7 +17,8 @@ class Player extends Model
         'win_flag_bonus',
         'last_active_at',
         'cursor_x',
-        'cursor_y'
+        'cursor_y',
+        'current_board_id',
     ];
 
     protected $hidden = ['password'];

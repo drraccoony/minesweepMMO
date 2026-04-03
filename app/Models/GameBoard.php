@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'is_current'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'is_current', 'slug', 'owner_id'];
 
     protected $casts = [
         'mines'    => 'array',   // [idx, ...]

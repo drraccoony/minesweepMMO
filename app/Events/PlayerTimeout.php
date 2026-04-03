@@ -23,11 +23,12 @@ class PlayerTimeout implements ShouldBroadcastNow
         public readonly int    $until,
         public readonly string $username = '',
         public readonly string $color    = '#94a3b8',
+        public readonly string $channel  = 'game',
     ) {}
 
     public function broadcastOn(): Channel
     {
-        return new Channel('game');
+        return new Channel($this->channel);
     }
 
     public function broadcastAs(): string

@@ -14,11 +14,12 @@ class PlayerColorChanged implements ShouldBroadcastNow
         public readonly int    $playerId,
         public readonly string $username,
         public readonly string $color,
+        public readonly string $channel = 'game',
     ) {}
 
     public function broadcastOn(): Channel
     {
-        return new Channel('game');
+        return new Channel($this->channel);
     }
 
     public function broadcastAs(): string

@@ -29,11 +29,12 @@ class CellsRevealed implements ShouldBroadcastNow
         public readonly int    $ox,
         public readonly int    $oy,
         public readonly ?int   $newScore = null,
+        public readonly string $channel  = 'game',
     ) {}
 
     public function broadcastOn(): Channel
     {
-        return new Channel('game');
+        return new Channel($this->channel);
     }
 
     public function broadcastAs(): string
