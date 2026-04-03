@@ -54,8 +54,8 @@
         <div class="ml-auto flex items-center gap-2 shrink-0">
             {{-- Score display — hidden until player is registered --}}
             <span id="hud-score"
-                class="hidden text-lg font-mono text-emerald-400 shrink-0 tabular-nums"
-                title="Lifetime score">
+                class="hidden text-lg font-mono text-emerald-400 shrink-0 tabular-nums cursor-pointer select-none"
+                title="Click for score breakdown">
             </span>
             {{-- Players button --}}
             <button id="btn-players"
@@ -154,6 +154,53 @@
             </button>
         </form>
     </div>
+    {{-- Score breakdown panel — shown when clicking the HUD score --}}
+    <div id="score-panel"
+         class="hidden fixed right-4 z-50 w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-4 text-sm"
+         style="top: 48px;">
+
+        {{-- How it works --}}
+        <div class="text-xs text-slate-500 uppercase tracking-wide mb-2">How scoring works</div>
+        <div class="space-y-0.5 text-xs text-slate-500 mb-4">
+            <div>+1 pt per cell revealed</div>
+            <div>+3 bonus every 5 cells cleared</div>
+            <div>−3 pts per mine hit</div>
+            <div>+1 per valid flag at game end</div>
+        </div>
+
+        {{-- This game breakdown --}}
+        <div class="border-t border-slate-700 pt-3 space-y-1.5">
+            <div class="text-xs text-slate-500 uppercase tracking-wide mb-2">This game</div>
+            <div class="flex justify-between">
+                <span class="text-slate-400">Cells &amp; bonuses</span>
+                <span id="sp-reveal" class="font-mono text-slate-200 tabular-nums"></span>
+            </div>
+            <div id="sp-mines-row" class="flex justify-between">
+                <span class="text-slate-400">Mine hits</span>
+                <span id="sp-mines" class="font-mono text-red-400 tabular-nums"></span>
+            </div>
+            <div class="flex justify-between font-semibold border-t border-slate-700 pt-1.5">
+                <span class="text-white">Score</span>
+                <span id="sp-score" class="font-mono tabular-nums"></span>
+            </div>
+        </div>
+
+        {{-- Pending flags --}}
+        <div id="sp-flags-row" class="border-t border-slate-700 pt-3 mt-3">
+            <div class="flex justify-between items-baseline">
+                <span class="text-slate-400">Active flags 🚩</span>
+                <span id="sp-flags" class="font-mono text-amber-400 tabular-nums"></span>
+            </div>
+            <div class="text-xs text-slate-600 mt-0.5">+1 per valid flag counted at game end</div>
+        </div>
+
+        {{-- Lifetime --}}
+        <div class="border-t border-slate-700 pt-3 mt-3 flex justify-between">
+            <span class="text-slate-400">Lifetime score</span>
+            <span id="sp-lifetime" class="font-mono text-slate-300 tabular-nums"></span>
+        </div>
+    </div>
+
     {{-- Win banner — small persistent pill shown when board is cleared --}}
     <div id="win-banner"
          class="hidden fixed left-1/2 -translate-x-1/2 z-20 pointer-events-none"
@@ -487,6 +534,12 @@
                         {{-- Filled by JS --}}
                     </div>
                 </div>
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Email <span class="normal-case text-slate-600">(optional — for password recovery)</span></label>
+                    <input id="input-email" type="email" maxlength="254" placeholder="you@example.com"
+                        autocomplete="email"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
+                </div>
                 <p id="join-error" class="text-red-400 text-sm hidden"></p>
                 <button id="btn-join"
                     class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
@@ -513,6 +566,25 @@
                     class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
                     Rejoin Game
                 </button>
+                {{-- Forgot password --}}
+                <div class="pt-1">
+                    <button id="btn-show-forgot" type="button"
+                        class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+                        Forgot your password?
+                    </button>
+                </div>
+                <div id="forgot-form" class="hidden space-y-3 pt-1 border-t border-slate-700">
+                    <p class="text-xs text-slate-400">Enter the email address on your account and we'll send you a new code.</p>
+                    <input id="input-forgot-email" type="email" maxlength="254" placeholder="you@example.com"
+                        autocomplete="email"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
+                    <p id="forgot-error" class="text-red-400 text-xs hidden"></p>
+                    <p id="forgot-success" class="text-emerald-400 text-xs hidden">Check your email — we've sent a new code!</p>
+                    <button id="btn-send-forgot"
+                        class="w-full py-2 rounded-xl bg-slate-600 hover:bg-slate-500 active:bg-slate-700 text-white text-sm font-semibold transition">
+                        Send New Code
+                    </button>
+                </div>
             </div>
 
             {{-- Spectate link --}}

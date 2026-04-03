@@ -777,9 +777,11 @@ async function loadState() {
         if (saved?.username && saved?.password) {
             const rejoinData = await apiPost('/player/rejoin', { username: saved.username, password: saved.password });
             if (rejoinData?.ok) {
-                state.myPlayerId    = rejoinData.player_id;
-                state.myPlayerName  = rejoinData.username;
-                state.myPlayerColor = rejoinData.color;
+                state.myPlayerId      = rejoinData.player_id;
+                state.myPlayerName    = rejoinData.username;
+                state.myPlayerColor   = rejoinData.color;
+                state.myScore         = rejoinData.score          ?? 0;
+                state.myLifetimeScore = rejoinData.lifetime_score  ?? 0;
                 savePlayerLocal(rejoinData.username, rejoinData.color, saved.password);
                 updatePlayerHUD();
                 updateHUD();
@@ -1231,11 +1233,74 @@ function updatePlayerHUD() {
     const scoreEl = document.getElementById('hud-score');
     if (scoreEl) {
         scoreEl.textContent = `${state.myScore.toLocaleString()} pts`;
-        scoreEl.title = `Lifetime: ${state.myLifetimeScore.toLocaleString()} pts`;
         scoreEl.classList.remove('hidden');
         scoreEl.classList.toggle('text-red-400', state.myScore < 0);
         scoreEl.classList.toggle('text-emerald-400', state.myScore >= 0);
     }
+
+    // Keep the score panel in sync if it's open
+    if (!document.getElementById('score-panel')?.classList.contains('hidden')) {
+        refreshScorePanel();
+    }
+}
+
+// ─── Score breakdown panel ────────────────────────────────────────────────────
+
+function refreshScorePanel() {
+    const mineHitTotal = Math.max(0, state.myRevealScore - state.myScore);
+    const mineHits     = Math.round(mineHitTotal / 3);
+
+    let myFlagCount = 0;
+    for (const [idx, flag] of state.flagged) {
+        if (flag.username === state.myPlayerName && !state.detonatedFlags.has(idx)) myFlagCount++;
+    }
+
+    document.getElementById('sp-reveal').textContent = `+${state.myRevealScore.toLocaleString()}`;
+
+    const minesRow = document.getElementById('sp-mines-row');
+    if (mineHits > 0) {
+        document.getElementById('sp-mines').textContent =
+            `−${mineHitTotal.toLocaleString()} (${mineHits}×)`;
+        minesRow.classList.remove('hidden');
+    } else {
+        minesRow.classList.add('hidden');
+    }
+
+    const scoreEl = document.getElementById('sp-score');
+    scoreEl.textContent = `${state.myScore.toLocaleString()} pts`;
+    scoreEl.className = `font-mono tabular-nums ${state.myScore < 0 ? 'text-red-400' : 'text-emerald-400'}`;
+
+    const flagsRow = document.getElementById('sp-flags-row');
+    if (myFlagCount > 0) {
+        document.getElementById('sp-flags').textContent = `${myFlagCount} (+???)`;
+        flagsRow.classList.remove('hidden');
+    } else {
+        flagsRow.classList.add('hidden');
+    }
+
+    document.getElementById('sp-lifetime').textContent =
+        `${state.myLifetimeScore.toLocaleString()} pts`;
+}
+
+function setupScorePanel() {
+    const scoreEl = document.getElementById('hud-score');
+    const panel   = document.getElementById('score-panel');
+
+    scoreEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (panel.classList.contains('hidden')) {
+            refreshScorePanel();
+            panel.classList.remove('hidden');
+        } else {
+            panel.classList.add('hidden');
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!panel.classList.contains('hidden') && !panel.contains(e.target)) {
+            panel.classList.add('hidden');
+        }
+    });
 }
 
 // ─── Onboarding modal ─────────────────────────────────────────────────────────
@@ -1338,11 +1403,13 @@ async function joinPlayer(username, color) {
     const errorEl = document.getElementById('join-error');
     errorEl.classList.add('hidden');
 
-    const data = await apiPost('/player/join', { username: username.trim(), color });
+    const email = document.getElementById('input-email')?.value.trim() || null;
+    const data = await apiPost('/player/join', { username: username.trim(), color, email: email || undefined });
 
     if (!data.ok) {
         const msgs = {
             username_taken: 'That username is already taken.',
+            email_taken:    'That email is already linked to another account.',
         };
         errorEl.textContent = msgs[data.reason] ?? (data.message ?? 'Something went wrong.');
         errorEl.classList.remove('hidden');
@@ -1374,9 +1441,11 @@ async function rejoinPlayer(username, password) {
 
     // Store password from form input (server never returns it for security)
     savePlayerLocal(data.username, data.color, password.trim());
-    state.myPlayerId    = data.player_id;
-    state.myPlayerName  = data.username;
-    state.myPlayerColor = data.color;
+    state.myPlayerId      = data.player_id;
+    state.myPlayerName    = data.username;
+    state.myPlayerColor   = data.color;
+    state.myScore         = data.score         ?? 0;
+    state.myLifetimeScore = data.lifetime_score ?? 0;
 
     hideOnboarding();
     updateHUD();
@@ -1410,6 +1479,36 @@ function setupOnboarding() {
 
     document.getElementById('input-return-password').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') document.getElementById('btn-rejoin').click();
+    });
+
+    // Forgot password toggle
+    document.getElementById('btn-show-forgot').addEventListener('click', () => {
+        document.getElementById('forgot-form').classList.toggle('hidden');
+    });
+
+    document.getElementById('btn-send-forgot').addEventListener('click', async () => {
+        const email     = document.getElementById('input-forgot-email').value.trim();
+        const errorEl   = document.getElementById('forgot-error');
+        const successEl = document.getElementById('forgot-success');
+        const btn       = document.getElementById('btn-send-forgot');
+        errorEl.classList.add('hidden');
+        successEl.classList.add('hidden');
+        if (!email) return;
+        btn.disabled = true;
+        btn.textContent = 'Sending…';
+        const data = await apiPost('/player/forgot-password', { email });
+        btn.disabled = false;
+        btn.textContent = 'Send New Code';
+        if (data?.reason === 'rate_limited') {
+            errorEl.textContent = 'Too many requests — try again in an hour.';
+            errorEl.classList.remove('hidden');
+        } else {
+            successEl.classList.remove('hidden');
+        }
+    });
+
+    document.getElementById('input-forgot-email').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') document.getElementById('btn-send-forgot').click();
     });
 
     // Spectate button — close modal, watch without joining
@@ -2074,6 +2173,7 @@ setupColorModal();
 setupPlayersModal();
 setupHelp();
 setupMobile();
+setupScorePanel();
 loadMinimapSetting();
 loadState();
 

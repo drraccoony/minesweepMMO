@@ -14,9 +14,10 @@ Route::post('/game/reset', [GameController::class, 'reset']);
 Route::post('/game/cursor', [GameController::class, 'cursor']);
 Route::get('/game/players', [GameController::class, 'players']);
 
-Route::post('/player/join',   [PlayerController::class, 'join']);
-Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
-Route::post('/player/color',  [PlayerController::class, 'changeColor']);
+Route::post('/player/join',            [PlayerController::class, 'join']);
+Route::post('/player/rejoin',          [PlayerController::class, 'rejoin']);
+Route::post('/player/color',           [PlayerController::class, 'changeColor']);
+Route::post('/player/forgot-password', [PlayerController::class, 'forgotPassword']);
 
 Route::get('/admin',                 [AdminController::class, 'index'])->name('admin');
 Route::post('/admin/login',          [AdminController::class, 'login'])->name('admin.login');

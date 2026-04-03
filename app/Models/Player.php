@@ -8,6 +8,7 @@ class Player extends Model
 {
     protected $fillable = [
         'username',
+        'email',
         'password',
         'color',
         'score',
