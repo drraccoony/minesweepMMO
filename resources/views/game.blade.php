@@ -202,10 +202,10 @@
         {{-- Pending flags --}}
         <div id="sp-flags-row" class="border-t border-slate-700 pt-3 mt-3">
             <div class="flex justify-between items-baseline">
-                <span class="text-slate-400">Active flags 🚩</span>
+                <span class="text-slate-400">Mines Flagged</span>
                 <span id="sp-flags" class="font-mono text-amber-400 tabular-nums"></span>
             </div>
-            <div class="text-xs text-slate-600 mt-0.5">+1 per valid flag counted at game end</div>
+            <div class="text-xs text-slate-600 mt-0.5">Approximate count. Exact value revealed at game end.</div>
         </div>
 
         {{-- Lifetime --}}
@@ -397,14 +397,21 @@
                 </div>
             </label>
         </div>
-        <button id="btn-change-color"
-            class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
-            🎨 Change Color
-        </button>
+        <div class="flex gap-2  mb-2">
+            <button id="btn-change-color"
+                class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">
+                Color
+            </button>
+            <a class="w-full py-1.5 text-center rounded-lg bg-yellow-400 hover:bg-yellow-200 text-slate-800 text-sm transition"
+                href="https://ko-fi.com/drraccoon" target="_blank">
+                Donate
+            </a>
+        </div>
         <button id="btn-switch-account"
-            class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">
+            class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
             Switch Account
         </button>
+        
     </div>
 
     {{-- ─── Color modal ────────────────────────────────────────────────────────── --}}

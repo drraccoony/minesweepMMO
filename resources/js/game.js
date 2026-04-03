@@ -180,8 +180,35 @@ function cellInBounds(x, y) {
 
 const ZOOM_MAX = window.GAME_ZOOM_MAX ?? 10;
 const ZOOM_MIN_FLOOR = window.GAME_ZOOM_MIN ?? 0.04;
-const CURSOR_EXPIRY_MS = (window.GAME_CURSOR_INTERVAL ?? 3) * 3 * 1000;
-const CURSOR_ANIM_MS   = (window.GAME_CURSOR_INTERVAL ?? 3) * 900;  // 90 % of the poll interval
+const CURSOR_EXPIRY_MS  = (window.GAME_CURSOR_INTERVAL ?? 3) * 3 * 1000;
+const CURSOR_ANIM_MS    = (window.GAME_CURSOR_INTERVAL ?? 3) * 900;  // 90 % of the poll interval
+
+const REVEAL_ANIM_MS    = 160;   // duration of a single cell's pop-in
+const REVEAL_STAGGER_MS = 18;    // extra delay per Manhattan-distance unit from origin
+const REVEAL_STAGGER_CAP = 420;  // max total stagger so huge floods don't drag on
+
+// idx → absolute timestamp at which that cell's animation begins
+const revealAnims = new Map();
+let revealAnimFrame = null;
+
+function scheduleRevealAnims(cells, ox, oy) {
+    if (!cells.length) return;
+    const now = Date.now();
+    for (const [idx] of cells) {
+        const cx   = idx % state.width;
+        const cy   = Math.floor(idx / state.width);
+        const dist = Math.abs(cx - ox) + Math.abs(cy - oy);
+        const delay = Math.min(dist * REVEAL_STAGGER_MS, REVEAL_STAGGER_CAP);
+        revealAnims.set(idx, now + delay);
+    }
+    if (!revealAnimFrame) {
+        function loop() {
+            render();
+            revealAnimFrame = revealAnims.size > 0 ? requestAnimationFrame(loop) : null;
+        }
+        revealAnimFrame = requestAnimationFrame(loop);
+    }
+}
 
 /**
  * Minimum zoom level — scales dynamically with viewport so that at most
@@ -286,6 +313,52 @@ function drawCell(cx, cy, cellPx, now) {
     const exp             = state.detonations.get(idx);
     const isDet           = exp && now < exp;
 
+    // ── Reveal animation ──────────────────────────────────────────────────────
+    let animScale = 1, animAlpha = 1, animPending = false;
+    if (isRevealed && !isDet) {
+        const animStart = revealAnims.get(idx);
+        if (animStart !== undefined) {
+            const elapsed = now - animStart;
+            if (elapsed < 0) {
+                animPending = true; // delay not yet reached — render as unrevealed
+            } else if (elapsed < REVEAL_ANIM_MS) {
+                const t   = elapsed / REVEAL_ANIM_MS;
+                const ease = 1 - Math.pow(1 - t, 3); // ease-out cubic
+                animScale = 0.35 + 0.65 * ease;
+                animAlpha = ease;
+            } else {
+                revealAnims.delete(idx); // animation finished
+            }
+        }
+    }
+
+    // While still in the delay period, draw the cell as unrevealed and bail
+    if (animPending) {
+        ctx.fillStyle = C.unrevealed;
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+        ctx.strokeStyle = C.unrevBorder;
+        ctx.lineWidth = Math.max(0.5, cellPx * 0.03);
+        ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+        return;
+    }
+
+    const animating = animScale < 1;
+    if (animating) {
+        // Paint the unrevealed background that shows through during the scale-in
+        ctx.fillStyle = C.unrevealed;
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+        ctx.strokeStyle = C.unrevBorder;
+        ctx.lineWidth = Math.max(0.5, cellPx * 0.03);
+        ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+        // Scale from the cell centre and fade in
+        ctx.save();
+        ctx.globalAlpha = animAlpha;
+        ctx.translate(sx + cellPx * 0.5, sy + cellPx * 0.5);
+        ctx.scale(animScale, animScale);
+        ctx.translate(-(sx + cellPx * 0.5), -(sy + cellPx * 0.5));
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
     if (isDet)           ctx.fillStyle = C.detonated;
     else if (isRevealed) ctx.fillStyle = C.revealed;
     else if (isFlagged)  ctx.fillStyle = state.flagged.get(idx).color ?? C.flagBg;
@@ -311,7 +384,10 @@ function drawCell(cx, cy, cellPx, now) {
     ctx.lineWidth   = Math.max(0.5, cellPx * 0.03);
     ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
 
-    if (cellPx < 8) return;
+    if (cellPx < 8) {
+        if (animating) { ctx.restore(); ctx.globalAlpha = 1; }
+        return;
+    }
 
     const cx2 = sx + cellPx * 0.5;
     const cy2 = sy + cellPx * 0.5;
@@ -332,6 +408,8 @@ function drawCell(cx, cy, cellPx, now) {
             ctx.fillText(count, cx2, cy2);
         }
     }
+
+    if (animating) { ctx.restore(); ctx.globalAlpha = 1; }
 }
 
 // ─── Mini-map rendering ───────────────────────────────────────────────────────
@@ -571,7 +649,7 @@ async function apiReveal(x, y) {
         }
         return;
     }
-    applyReveal(data);
+    applyReveal(data, x, y);
 }
 
 async function apiFlag(x, y) {
@@ -681,17 +759,18 @@ async function apiChord(x, y) {
         // flag_count_mismatch / not_a_number → silent no-op (user clicked wrong cell)
         return;
     }
-    applyReveal(data);
+    applyReveal(data, x, y);
 }
 
 // ─── State mutation ───────────────────────────────────────────────────────────
 
-function applyReveal(data) {
+function applyReveal(data, ox, oy) {
     if (Array.isArray(data.cells)) {
         for (const [idx, count] of data.cells) {
             state.revealed.set(idx, count);
             state.flagged.delete(idx);
         }
+        if (ox != null && oy != null) scheduleRevealAnims(data.cells, ox, oy);
     }
     if (data.newScore != null) {
         const flagBonus = data.flagBonus ?? 0;
@@ -741,6 +820,7 @@ function clearLocalState() {
     state.detonations.clear();
     state.detonatedFlags.clear();
     state.cursors.clear();
+    revealAnims.clear();
     state.myTimeoutUntil = null;
     state.status = 'new';
     state.myScore = 0;
@@ -856,6 +936,7 @@ function setupEcho() {
                 state.revealed.set(idx, count);
                 state.flagged.delete(idx);
             }
+            scheduleRevealAnims(e.cells, e.ox, e.oy);
             const wasWon = state.status === 'won';
             state.status = e.status ?? state.status;
             if (e.playerId && e.playerId !== state.myPlayerId) {
@@ -1291,6 +1372,15 @@ function updatePlayerHUD() {
 
 // ─── Score breakdown panel ────────────────────────────────────────────────────
 
+function flagCountRange(n) {
+    if (n <= 0)   return '0';
+    if (n <= 10)  return '1–10';
+    if (n <= 50)  return '11–50';
+    if (n <= 200) return '51–200';
+    if (n <= 500) return '201–500';
+    return '500+';
+}
+
 function refreshScorePanel() {
     const mineHitTotal = Math.max(0, state.myRevealScore - state.myScore);
     const mineHits     = Math.round(mineHitTotal / 3);
@@ -1317,7 +1407,7 @@ function refreshScorePanel() {
 
     const flagsRow = document.getElementById('sp-flags-row');
     if (myFlagCount > 0) {
-        document.getElementById('sp-flags').textContent = `${myFlagCount} (+???)`;
+        document.getElementById('sp-flags').textContent = flagCountRange(myFlagCount);
         flagsRow.classList.remove('hidden');
     } else {
         flagsRow.classList.add('hidden');
