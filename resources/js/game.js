@@ -574,12 +574,41 @@ async function apiFlag(x, y) {
     if (!state.myPlayerId) return;
     if (state.status === 'won') return;
     if (isTimedOut()) return;
+
+    const idx = y * state.width + x;
+
+    // Optimistic update: toggle flag immediately so the UI responds without waiting for the server.
+    // We revert if the server rejects the action.
+    const prevEntry = state.flagged.get(idx) ?? null;
+    const isOwnFlag = prevEntry !== null && prevEntry.username === state.myPlayerName;
+    const isDetonated = state.detonatedFlags.has(idx);
+    const isRevealed  = state.revealed.has(idx);
+    const canOptimistic = !isRevealed && !isDetonated && (prevEntry === null || isOwnFlag);
+
+    if (canOptimistic) {
+        if (prevEntry === null) {
+            state.flagged.set(idx, { color: state.myPlayerColor, username: state.myPlayerName, placedAt: Math.floor(Date.now() / 1000) });
+        } else {
+            state.flagged.delete(idx);
+        }
+        render();
+        updateHUD();
+    }
+
     const data = await apiPost(`/game/flag/${x}/${y}`);
     if (!data.ok) {
+        // Revert the optimistic change
+        if (canOptimistic) {
+            if (prevEntry !== null) state.flagged.set(idx, prevEntry);
+            else                   state.flagged.delete(idx);
+            render();
+            updateHUD();
+        }
         if (data.reason === 'rate_limited') showToast('⚠️ Flagging too fast — slow down!!');
         else if (data.reason === 'flag_limit') showToast('🚩 Flag limit reached (max 60)');
         return;
     }
+    // Reconcile with authoritative server data (e.g. exact placedAt timestamp)
     if (data.flagged) state.flagged.set(data.idx, { color: data.color, username: data.username, placedAt: data.placedAt ?? null });
     else              state.flagged.delete(data.idx);
     if (data.status === 'won') {
@@ -1855,6 +1884,14 @@ canvas.addEventListener('mousemove', (e) => {
         pan.y = panStart.y + dy;
         render();
     }
+});
+
+canvas.addEventListener('dblclick', (e) => {
+    if (wasRecentTouch()) return;
+    if (isDragging) return;
+    const { x, y } = screenToCell(e.clientX, e.clientY);
+    if (!cellInBounds(x, y)) return;
+    apiChord(x, y);
 });
 
 // ─── Flag hover tooltip ───────────────────────────────────────────────────────

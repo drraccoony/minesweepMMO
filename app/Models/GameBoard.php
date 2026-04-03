@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'is_current'];
 
     protected $casts = [
         'mines'    => 'array',   // [idx, ...]
@@ -26,12 +26,13 @@ class GameBoard extends Model
             'revealed'   => [],
             'flagged'    => [],
             'status'     => 'new',
+            'is_current' => true,
         ]);
     }
 
     public static function current(): self
     {
-        return static::first() ?? static::createFresh();
+        return static::where('is_current', true)->first() ?? static::createFresh();
     }
 
     // ─── Mine generation ──────────────────────────────────────────────────────

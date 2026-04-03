@@ -236,9 +236,9 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
 
-        // Rate-limit: max 15 flag actions per 30 seconds
+        // Rate-limit: max 60 flag actions per 30 seconds
         $rateLimitKey = "minesweeper:flag-rate:{$playerId}";
-        if (RateLimiter::tooManyAttempts($rateLimitKey, 15)) {
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 60)) {
             $retryAfter = RateLimiter::availableIn($rateLimitKey);
             return response()->json(['ok' => false, 'reason' => 'rate_limited', 'retry_after' => $retryAfter]);
         }
@@ -263,10 +263,9 @@ class GameController extends Controller
 
             $idx = $y * $board->width + $x;
 
-            foreach ($board->revealed ?? [] as [$i]) {
-                if ($i === $idx) {
-                    return ['result' => ['ok' => false, 'reason' => 'already_revealed'], 'event' => null];
-                }
+            $revIdxs = array_flip(array_column($board->revealed ?? [], 0));
+            if (isset($revIdxs[$idx])) {
+                return ['result' => ['ok' => false, 'reason' => 'already_revealed'], 'event' => null];
             }
 
             // Normalize to [[idx, player_id], ...], dropping any legacy plain-int entries
