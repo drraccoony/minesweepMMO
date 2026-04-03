@@ -187,9 +187,26 @@ const REVEAL_ANIM_MS    = 160;   // duration of a single cell's pop-in
 const REVEAL_STAGGER_MS = 18;    // extra delay per Manhattan-distance unit from origin
 const REVEAL_STAGGER_CAP = 420;  // max total stagger so huge floods don't drag on
 
+const FLAG_ANIM_MS = 240;        // duration of the flag plant animation
+
 // idx → absolute timestamp at which that cell's animation begins
 const revealAnims = new Map();
 let revealAnimFrame = null;
+
+// idx → startTime for flag-place animations
+const flagAnims = new Map();
+let flagAnimFrame = null;
+
+function scheduleFlagAnim(idx) {
+    flagAnims.set(idx, Date.now());
+    if (!flagAnimFrame) {
+        function loop() {
+            render();
+            flagAnimFrame = flagAnims.size > 0 ? requestAnimationFrame(loop) : null;
+        }
+        flagAnimFrame = requestAnimationFrame(loop);
+    }
+}
 
 function scheduleRevealAnims(cells, ox, oy) {
     if (!cells.length) return;
@@ -357,6 +374,34 @@ function drawCell(cx, cy, cellPx, now) {
         ctx.scale(animScale, animScale);
         ctx.translate(-(sx + cellPx * 0.5), -(sy + cellPx * 0.5));
     }
+
+    // ── Flag plant animation ──────────────────────────────────────────────────
+    let flagAnimating = false;
+    if (isFlagged && !isDet && !isDetonatedFlag && !animating) {
+        const animStart = flagAnims.get(idx);
+        if (animStart !== undefined) {
+            const elapsed = now - animStart;
+            if (elapsed >= FLAG_ANIM_MS) {
+                flagAnims.delete(idx);
+            } else {
+                const t  = elapsed / FLAG_ANIM_MS;
+                // Ease-out back: springs past 1.0 then settles (~1.15 overshoot)
+                const c1 = 1.70158, c3 = c1 + 1;
+                const scale = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+                // Draw the plain unrevealed cell behind the scaling flag
+                ctx.fillStyle = C.unrevealed;
+                ctx.fillRect(sx, sy, cellPx, cellPx);
+                ctx.strokeStyle = C.unrevBorder;
+                ctx.lineWidth = Math.max(0.5, cellPx * 0.03);
+                ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+                ctx.save();
+                ctx.translate(sx + cellPx * 0.5, sy + cellPx * 0.5);
+                ctx.scale(scale, scale);
+                ctx.translate(-(sx + cellPx * 0.5), -(sy + cellPx * 0.5));
+                flagAnimating = true;
+            }
+        }
+    }
     // ─────────────────────────────────────────────────────────────────────────
 
     if (isDet)           ctx.fillStyle = C.detonated;
@@ -385,7 +430,8 @@ function drawCell(cx, cy, cellPx, now) {
     ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
 
     if (cellPx < 8) {
-        if (animating) { ctx.restore(); ctx.globalAlpha = 1; }
+        if (animating)     { ctx.restore(); ctx.globalAlpha = 1; }
+        if (flagAnimating) { ctx.restore(); }
         return;
     }
 
@@ -409,7 +455,8 @@ function drawCell(cx, cy, cellPx, now) {
         }
     }
 
-    if (animating) { ctx.restore(); ctx.globalAlpha = 1; }
+    if (animating)     { ctx.restore(); ctx.globalAlpha = 1; }
+    if (flagAnimating) { ctx.restore(); }
 }
 
 // ─── Mini-map rendering ───────────────────────────────────────────────────────
@@ -670,8 +717,10 @@ async function apiFlag(x, y) {
     if (canOptimistic) {
         if (prevEntry === null) {
             state.flagged.set(idx, { color: state.myPlayerColor, username: state.myPlayerName, placedAt: Math.floor(Date.now() / 1000) });
+            scheduleFlagAnim(idx);
         } else {
             state.flagged.delete(idx);
+            flagAnims.delete(idx);
         }
         render();
         updateHUD();
@@ -683,6 +732,7 @@ async function apiFlag(x, y) {
         if (canOptimistic) {
             if (prevEntry !== null) state.flagged.set(idx, prevEntry);
             else                   state.flagged.delete(idx);
+            flagAnims.delete(idx);
             render();
             updateHUD();
         }
@@ -821,6 +871,7 @@ function clearLocalState() {
     state.detonatedFlags.clear();
     state.cursors.clear();
     revealAnims.clear();
+    flagAnims.clear();
     state.myTimeoutUntil = null;
     state.status = 'new';
     state.myScore = 0;
@@ -972,9 +1023,12 @@ function setupEcho() {
             if (e.flagged) {
                 state.flagged.set(e.idx, { color: e.color, username: e.username, placedAt: e.placedAt ?? null });
                 if (e.isDetonated) state.detonatedFlags.add(e.idx);
+                // Animate flag plant for other players (own flags are animated optimistically)
+                if (!e.isDetonated && e.playerId !== state.myPlayerId) scheduleFlagAnim(e.idx);
             } else {
                 state.flagged.delete(e.idx);
                 state.detonatedFlags.delete(e.idx);
+                flagAnims.delete(e.idx);
             }
             if (e.playerId && e.playerId !== state.myPlayerId) {
                 const cx = e.idx % state.width;
