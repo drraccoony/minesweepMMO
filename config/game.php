@@ -57,6 +57,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Mine hit cooldown
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds a player is timed out after hitting a mine.
+    | Set GAME_MINE_COOLDOWN in your .env to override the default.
+    | Default: 180 (3 minutes)
+    |
+    */
+    'mine_cooldown' => (int) env('GAME_MINE_COOLDOWN', 180),
+
+    /*
+    |--------------------------------------------------------------------------
     | Color change cooldown
     |--------------------------------------------------------------------------
     |

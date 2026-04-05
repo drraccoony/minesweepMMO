@@ -126,7 +126,7 @@ class GameController extends Controller
                 }
                 return ['username' => $player->username, 'color' => $player->color, 'score' => $player->score, 'lifetime_score' => $player->lifetime_score, 'win_flag_bonus' => $player->win_flag_bonus];
             })() : null,
-            'timeout_until'     => $player ? Cache::get("minesweeper:timeout:{$player->id}") : null,
+            'timeout_until'     => $player ? Cache::get($this->timeoutKey($room, $player->id)) : null,
             'is_admin'          => (bool) session('admin_authed', false),
             'chording_enabled'       => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'private_rooms_enabled'  => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
@@ -149,8 +149,11 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
+        $room    = $request->attributes->get('room') ?? $request->route('room');
+        $channel = $this->boardChannel($room);
+
         // Reject timed-out players before touching the DB
-        $timeoutUntil = Cache::get("minesweeper:timeout:{$playerId}");
+        $timeoutUntil = Cache::get($this->timeoutKey($room, $playerId));
         if ($timeoutUntil && $timeoutUntil > time()) {
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
@@ -161,9 +164,6 @@ class GameController extends Controller
         }
         $player->last_active_at = now();
         $player->save();
-
-        $room    = $request->attributes->get('room') ?? $request->route('room');
-        $channel = $this->boardChannel($room);
 
         // ── DB transaction: board reads/writes only, no external I/O ─────────
         $txResult = DB::transaction(function () use ($x, $y, $player, $room) {
@@ -235,9 +235,10 @@ class GameController extends Controller
 
         // Mine hit: write timeout to cache and broadcast outside the transaction
         if ($result['__mine_hit'] ?? false) {
-            $until = time() + 180; // 3-minute cooldown
+            $cooldown = config('game.mine_cooldown', 180);
+            $until = time() + $cooldown;
             $triggeredAt = time();
-            Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
+            Cache::put($this->timeoutKey($room, $playerId), $until, $cooldown);
             $finalStatus = $txResult['finalStatus'] ?? 'playing';
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0]);
@@ -322,7 +323,10 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
-        $timeoutUntil = Cache::get("minesweeper:timeout:{$playerId}");
+        $room    = $request->attributes->get('room') ?? $request->route('room');
+        $channel = $this->boardChannel($room);
+
+        $timeoutUntil = Cache::get($this->timeoutKey($room, $playerId));
         if ($timeoutUntil && $timeoutUntil > time()) {
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
@@ -341,9 +345,6 @@ class GameController extends Controller
         }
         $player->last_active_at = now();
         $player->save();
-
-        $room    = $request->attributes->get('room') ?? $request->route('room');
-        $channel = $this->boardChannel($room);
 
         $txResult = DB::transaction(function () use ($x, $y, $playerId, $player, $room, $channel) {
             $board = $this->boardLockQuery($room)->lockForUpdate()->firstOrFail();
@@ -452,7 +453,10 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
         }
 
-        $timeoutUntil = Cache::get("minesweeper:timeout:{$playerId}");
+        $room    = $request->attributes->get('room') ?? $request->route('room');
+        $channel = $this->boardChannel($room);
+
+        $timeoutUntil = Cache::get($this->timeoutKey($room, $playerId));
         if ($timeoutUntil && $timeoutUntil > time()) {
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
         }
@@ -463,9 +467,6 @@ class GameController extends Controller
         }
         $player->last_active_at = now();
         $player->save();
-
-        $room    = $request->attributes->get('room') ?? $request->route('room');
-        $channel = $this->boardChannel($room);
 
         $txResult = DB::transaction(function () use ($x, $y, $player, $room) {
             $board = $this->boardLockQuery($room)->lockForUpdate()->firstOrFail();
@@ -570,9 +571,10 @@ class GameController extends Controller
         $result = $txResult['result'];
 
         if ($result['__mine_hit'] ?? false) {
-            $until = time() + 180;
+            $cooldown = config('game.mine_cooldown', 180);
+            $until = time() + $cooldown;
             $triggeredAt = time();
-            Cache::put("minesweeper:timeout:{$playerId}", $until, 180);
+            Cache::put($this->timeoutKey($room, $playerId), $until, $cooldown);
             $finalStatus = $txResult['finalStatus'] ?? 'playing';
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0]);
@@ -888,6 +890,14 @@ class GameController extends Controller
     private function boardChannel(?string $room): string
     {
         return $room ? "game.{$room}" : 'game';
+    }
+
+    /** Cache key for a player's mine-hit timeout, scoped to main vs. private game. */
+    private function timeoutKey(?string $room, int $playerId): string
+    {
+        return $room
+            ? "minesweeper:timeout:room:{$room}:{$playerId}"
+            : "minesweeper:timeout:main:{$playerId}";
     }
 
     /**

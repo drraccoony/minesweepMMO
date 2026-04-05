@@ -189,6 +189,10 @@ const REVEAL_STAGGER_CAP = 420;  // max total stagger so huge floods don't drag 
 
 const FLAG_ANIM_MS = 240;        // duration of the flag plant animation
 
+const RIPPLE_RADIUS     = 10;    // cells (Euclidean)
+const RIPPLE_ANIM_MS    = 220;   // duration of a single cell's raise
+const RIPPLE_STAGGER_MS = 28;    // ms delay per unit of Euclidean distance from mine
+
 // idx → absolute timestamp at which that cell's animation begins
 const revealAnims = new Map();
 let revealAnimFrame = null;
@@ -196,6 +200,10 @@ let revealAnimFrame = null;
 // idx → startTime for flag-place animations
 const flagAnims = new Map();
 let flagAnimFrame = null;
+
+// idx → absolute timestamp at which ripple-raise animation begins
+const rippleAnims = new Map();
+let rippleAnimFrame = null;
 
 function scheduleFlagAnim(idx) {
     flagAnims.set(idx, Date.now());
@@ -206,6 +214,38 @@ function scheduleFlagAnim(idx) {
         }
         flagAnimFrame = requestAnimationFrame(loop);
     }
+}
+
+function scheduleRippleAnims(mineIdx) {
+    const mx  = mineIdx % state.width;
+    const my  = Math.floor(mineIdx / state.width);
+    const now = Date.now();
+    for (let dy = -RIPPLE_RADIUS; dy <= RIPPLE_RADIUS; dy++) {
+        for (let dx = -RIPPLE_RADIUS; dx <= RIPPLE_RADIUS; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist > RIPPLE_RADIUS) continue;
+            const nx = mx + dx, ny = my + dy;
+            if (nx < 0 || nx >= state.width || ny < 0 || ny >= state.height) continue;
+            const nidx = ny * state.width + nx;
+            if (state.revealed.has(nidx)) continue;
+            rippleAnims.set(nidx, now + dist * RIPPLE_STAGGER_MS);
+        }
+    }
+    if (!rippleAnimFrame) {
+        function loop() {
+            render();
+            rippleAnimFrame = rippleAnims.size > 0 ? requestAnimationFrame(loop) : null;
+        }
+        rippleAnimFrame = requestAnimationFrame(loop);
+    }
+    // Safety cleanup: remove any entries that are still pending after the full wave has passed
+    const totalMs = RIPPLE_RADIUS * RIPPLE_STAGGER_MS + RIPPLE_ANIM_MS + 100;
+    setTimeout(() => {
+        for (const [idx, start] of rippleAnims) {
+            if (Date.now() - start >= RIPPLE_ANIM_MS) rippleAnims.delete(idx);
+        }
+    }, totalMs);
 }
 
 function scheduleRevealAnims(cells, ox, oy) {
@@ -402,6 +442,25 @@ function drawCell(cx, cy, cellPx, now) {
             }
         }
     }
+    // ── Ripple raise animation ────────────────────────────────────────────────
+    let rippleAnimating = false;
+    if (!isRevealed && !isDet && !isDetonatedFlag && !animating && !flagAnimating) {
+        const animStart = rippleAnims.get(idx);
+        if (animStart !== undefined) {
+            const elapsed = now - animStart;
+            if (elapsed >= 0 && elapsed < RIPPLE_ANIM_MS) {
+                const t     = elapsed / RIPPLE_ANIM_MS;
+                const scale = 1 + 0.25 * Math.sin(t * Math.PI);
+                ctx.save();
+                ctx.translate(sx + cellPx * 0.5, sy + cellPx * 0.5);
+                ctx.scale(scale, scale);
+                ctx.translate(-(sx + cellPx * 0.5), -(sy + cellPx * 0.5));
+                rippleAnimating = true;
+            } else if (elapsed >= RIPPLE_ANIM_MS) {
+                rippleAnims.delete(idx);
+            }
+        }
+    }
     // ─────────────────────────────────────────────────────────────────────────
 
     if (isDet)           ctx.fillStyle = C.detonated;
@@ -411,7 +470,7 @@ function drawCell(cx, cy, cellPx, now) {
     ctx.fillRect(sx, sy, cellPx, cellPx);
 
     // Hover highlight on interactive (non-revealed) cells
-    if (idx === hoverIdx && !isRevealed && !isDet && !isDetonatedFlag) {
+    if (idx === hoverIdx && !isRevealed && !isFlagged && !isDet && !isDetonatedFlag) {
         ctx.fillStyle = 'rgba(255,255,255,0.13)';
         ctx.fillRect(sx, sy, cellPx, cellPx);
     }
@@ -455,8 +514,9 @@ function drawCell(cx, cy, cellPx, now) {
         }
     }
 
-    if (animating)     { ctx.restore(); ctx.globalAlpha = 1; }
-    if (flagAnimating) { ctx.restore(); }
+    if (animating)      { ctx.restore(); ctx.globalAlpha = 1; }
+    if (flagAnimating)  { ctx.restore(); }
+    if (rippleAnimating){ ctx.restore(); }
 }
 
 // ─── Mini-map rendering ───────────────────────────────────────────────────────
@@ -857,6 +917,7 @@ function applyTimeout(until) {
 function addDetonation(idx) {
     const expiry = Date.now() + 4000;
     state.detonations.set(idx, expiry);
+    scheduleRippleAnims(idx);
     setTimeout(() => {
         state.detonations.delete(idx);
         render();
@@ -872,6 +933,7 @@ function clearLocalState() {
     state.cursors.clear();
     revealAnims.clear();
     flagAnims.clear();
+    rippleAnims.clear();
     state.myTimeoutUntil = null;
     state.status = 'new';
     state.myScore = 0;
@@ -2200,7 +2262,9 @@ canvas.addEventListener('wheel', (e) => {
 let lastTouchDist = null;
 let longPressTimer = null;
 let wasMultiTouch  = false;         // true if ≥2 fingers were down this gesture
-const LONG_PRESS_MS = 500;
+const LONG_PRESS_MS   = 500;
+const DOUBLE_TAP_MS   = 300;        // max ms between taps to count as a double-tap
+let lastTapInfo = null;             // {time, x, y} of most recent single tap
 
 function cancelLongPress() {
     if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
@@ -2226,6 +2290,7 @@ canvas.addEventListener('touchstart', (e) => {
     if (e.touches.length >= 2) {
         // Two or more fingers → pinch; cancel any single-finger tracking
         wasMultiTouch = true;
+        lastTapInfo   = null;
         const [t1, t2] = e.touches;
         lastTouchDist  = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
         dragStart = panStart = null;
@@ -2274,6 +2339,7 @@ canvas.addEventListener('touchmove', (e) => {
         const dy = e.touches[0].clientY - dragStart.y;
         if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
             isDragging = true;
+            lastTapInfo = null;
             cancelLongPress();
         }
         if (isDragging) {
@@ -2299,15 +2365,26 @@ canvas.addEventListener('touchend', (e) => {
     cancelLongPress();
 
     if (!isDragging && !wasMultiTouch) {
-        // Plain tap
         const t        = e.changedTouches[0];
         const { x, y } = screenToCell(t.clientX, t.clientY);
         if (cellInBounds(x, y)) {
-            if (state.isFlagMode) {
-                apiFlag(x, y);
-                if (navigator.vibrate) navigator.vibrate(30);
+            const now     = Date.now();
+            const isDoubleTap = lastTapInfo
+                && (now - lastTapInfo.time) < DOUBLE_TAP_MS
+                && lastTapInfo.x === x && lastTapInfo.y === y;
+
+            if (isDoubleTap) {
+                // Double-tap → chord (regardless of flag mode)
+                lastTapInfo = null;
+                apiChord(x, y);
             } else {
-                apiReveal(x, y);
+                lastTapInfo = { time: now, x, y };
+                if (state.isFlagMode) {
+                    apiFlag(x, y);
+                    if (navigator.vibrate) navigator.vibrate(30);
+                } else {
+                    apiReveal(x, y);
+                }
             }
         }
     } else {
