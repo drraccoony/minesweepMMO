@@ -205,6 +205,20 @@ let flagAnimFrame = null;
 const rippleAnims = new Map();
 let rippleAnimFrame = null;
 
+// ─── Heatmap ──────────────────────────────────────────────────────────────────
+// idx → hex color of the player who revealed that cell (populated from WS events)
+const revealedBy        = new Map();
+// Cached [r,g,b] arrays to avoid hex parsing in hot render loops
+const revealedByRgb     = new Map();
+// idx → username of the player who revealed that cell
+const revealedByUsername = new Map();
+// username → hex color (latest seen)
+const usernameToColor   = new Map();
+// Computed cluster labels: [{cx, cy, username, color, size}, ...]
+let heatmapLabels       = [];
+let heatmapLabelTimer   = null;
+let heatmapEnabled      = false;
+
 function scheduleFlagAnim(idx) {
     flagAnims.set(idx, Date.now());
     if (!flagAnimFrame) {
@@ -303,10 +317,20 @@ function render() {
                 const sx  = cx * cellPx + pan.x;
                 const sy  = cy * cellPx + pan.y;
                 const exp = state.detonations.get(idx);
-                if (exp && now < exp)             ctx.fillStyle = C.detonated;
-                else if (state.revealed.has(idx)) ctx.fillStyle = '#94a3b8';
-                else if (state.flagged.has(idx))  ctx.fillStyle = state.flagged.get(idx).color ?? '#f97316';
-                else                              ctx.fillStyle = C.unrevealed;
+                if (exp && now < exp) {
+                    ctx.fillStyle = C.detonated;
+                } else if (state.revealed.has(idx)) {
+                    if (heatmapEnabled) {
+                        const rgb = revealedByRgb.get(idx);
+                        ctx.fillStyle = rgb ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.85)` : '#94a3b8';
+                    } else {
+                        ctx.fillStyle = '#94a3b8';
+                    }
+                } else if (state.flagged.has(idx)) {
+                    ctx.fillStyle = state.flagged.get(idx).color ?? '#f97316';
+                } else {
+                    ctx.fillStyle = C.unrevealed;
+                }
                 ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
             }
         }
@@ -320,6 +344,7 @@ function render() {
         }
     }
     drawCursors(cellPx, now);
+    drawHeatmapLabels(cellPx);
     renderMinimap();
 }
 
@@ -469,6 +494,15 @@ function drawCell(cx, cy, cellPx, now) {
     else                 ctx.fillStyle = C.unrevealed;
     ctx.fillRect(sx, sy, cellPx, cellPx);
 
+    // ── Heatmap territory tint ────────────────────────────────────────────────
+    if (heatmapEnabled && isRevealed && !isDet && !isDetonatedFlag) {
+        const rgb = revealedByRgb.get(idx);
+        if (rgb) {
+            ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.42)`;
+            ctx.fillRect(sx, sy, cellPx, cellPx);
+        }
+    }
+
     // Hover highlight on interactive (non-revealed) cells
     if (idx === hoverIdx && !isRevealed && !isFlagged && !isDet && !isDetonatedFlag) {
         ctx.fillStyle = 'rgba(255,255,255,0.13)';
@@ -571,7 +605,18 @@ function renderMinimap() {
                 } else if (flagRgb.has(idx)) {
                     [r, g, b] = flagRgb.get(idx);
                 } else if (state.revealed.has(idx)) {
-                    r = rvR; g = rvG; b = rvB;
+                    if (heatmapEnabled) {
+                        const pRgb = revealedByRgb.get(idx);
+                        if (pRgb) {
+                            r = Math.round(rvR * 0.35 + pRgb[0] * 0.65);
+                            g = Math.round(rvG * 0.35 + pRgb[1] * 0.65);
+                            b = Math.round(rvB * 0.35 + pRgb[2] * 0.65);
+                        } else {
+                            r = rvR; g = rvG; b = rvB;
+                        }
+                    } else {
+                        r = rvR; g = rvG; b = rvB;
+                    }
                 } else {
                     r = urR; g = urG; b = urB;
                 }
@@ -934,6 +979,11 @@ function clearLocalState() {
     revealAnims.clear();
     flagAnims.clear();
     rippleAnims.clear();
+    revealedBy.clear();
+    revealedByRgb.clear();
+    revealedByUsername.clear();
+    usernameToColor.clear();
+    heatmapLabels = [];
     state.myTimeoutUntil = null;
     state.status = 'new';
     state.myScore = 0;
@@ -969,8 +1019,16 @@ async function loadState() {
         state.myRevealScore = state.myScore - state.winFlagBonus;
     }
 
-    for (const [idx, count] of data.revealed ?? []) {
+    const revealers = data.revealers ?? {};
+    for (const [idx, count, playerId] of data.revealed ?? []) {
         state.revealed.set(idx, count);
+        if (playerId && revealers[playerId]) {
+            const { color, username } = revealers[playerId];
+            revealedBy.set(idx, color);
+            revealedByRgb.set(idx, hexToRgb(color));
+            revealedByUsername.set(idx, username);
+            usernameToColor.set(username, color);
+        }
     }
     for (const [idx, color, username, isDetonated, placedAt] of data.flagged ?? []) {
         state.flagged.set(idx, { color, username, placedAt: placedAt ?? null });
@@ -1045,10 +1103,18 @@ function setupEcho() {
     window.Echo.channel(window.BOARD_CHANNEL ?? 'game')
         .listen('.cells.revealed', (e) => {
             if (!Array.isArray(e.cells)) return;
+            const rgb = e.color ? hexToRgb(e.color) : null;
             for (const [idx, count] of e.cells) {
                 state.revealed.set(idx, count);
                 state.flagged.delete(idx);
+                if (e.color) {
+                    revealedBy.set(idx, e.color);
+                    if (rgb) revealedByRgb.set(idx, rgb);
+                }
+                if (e.username) revealedByUsername.set(idx, e.username);
             }
+            if (e.color && e.username) usernameToColor.set(e.username, e.color);
+            if (heatmapEnabled) scheduleHeatmapLabels();
             scheduleRevealAnims(e.cells, e.ox, e.oy);
             const wasWon = state.status === 'won';
             state.status = e.status ?? state.status;
@@ -2066,6 +2132,108 @@ function setupPlayersModal() {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePlayersModal(); });
 }
 
+// ─── Heatmap labels ───────────────────────────────────────────────────────────
+
+function scheduleHeatmapLabels() {
+    clearTimeout(heatmapLabelTimer);
+    heatmapLabelTimer = setTimeout(recomputeHeatmapLabels, 400);
+}
+
+function recomputeHeatmapLabels() {
+    // Group cell indices by username
+    const playerCells = new Map(); // username → idx[]
+    for (const [idx, username] of revealedByUsername) {
+        let arr = playerCells.get(username);
+        if (!arr) { arr = []; playerCells.set(username, arr); }
+        arr.push(idx);
+    }
+
+    heatmapLabels = [];
+
+    for (const [username, cells] of playerCells) {
+        const color  = usernameToColor.get(username) ?? '#94a3b8';
+        const idxSet = new Set(cells);
+        const visited = new Set();
+
+        for (const startIdx of cells) {
+            if (visited.has(startIdx)) continue;
+
+            // BFS — in-place array used as queue for speed
+            const component = [startIdx];
+            visited.add(startIdx);
+            let qi = 0;
+            while (qi < component.length) {
+                const cur = component[qi++];
+                const cx  = cur % state.width;
+                const cy  = Math.floor(cur / state.width);
+                if (cx > 0               && !visited.has(cur - 1)           && idxSet.has(cur - 1))           { visited.add(cur - 1);           component.push(cur - 1); }
+                if (cx < state.width - 1 && !visited.has(cur + 1)           && idxSet.has(cur + 1))           { visited.add(cur + 1);           component.push(cur + 1); }
+                if (cy > 0               && !visited.has(cur - state.width)  && idxSet.has(cur - state.width)) { visited.add(cur - state.width);  component.push(cur - state.width); }
+                if (cy < state.height - 1 && !visited.has(cur + state.width) && idxSet.has(cur + state.width)) { visited.add(cur + state.width);  component.push(cur + state.width); }
+            }
+
+            if (component.length > 10) {
+                let sumX = 0, sumY = 0;
+                for (const idx of component) {
+                    sumX += idx % state.width;
+                    sumY += Math.floor(idx / state.width);
+                }
+                heatmapLabels.push({
+                    cx: sumX / component.length,
+                    cy: sumY / component.length,
+                    username,
+                    color,
+                    size: component.length,
+                });
+            }
+        }
+    }
+}
+
+function drawHeatmapLabels(cellPx) {
+    if (!heatmapEnabled || heatmapLabels.length === 0 || cellPx < 3) return;
+
+    ctx.save();
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const label of heatmapLabels) {
+        const sx = label.cx * cellPx + pan.x;
+        const sy = label.cy * cellPx + pan.y;
+
+        // Cull off-screen labels
+        if (sx < -200 || sx > canvas.width + 200 || sy < -40 || sy > canvas.height + 40) continue;
+
+        // Font size grows with cluster size but stays in a readable range
+        const fontSize = Math.min(Math.max(Math.sqrt(label.size) * 0.9 + 9, 11), 22);
+        ctx.font = `600 ${fontSize}px sans-serif`;
+
+        const [r, g, b] = hexToRgb(label.color);
+        ctx.fillStyle = `rgba(${r},${g},${b},0.55)`;
+        ctx.fillText(label.username, sx, sy);
+    }
+
+    ctx.restore();
+}
+
+// ─── Heatmap toggle ───────────────────────────────────────────────────────────
+
+function setupHeatmap() {
+    const btn = document.getElementById('btn-heatmap');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+        heatmapEnabled = !heatmapEnabled;
+        btn.classList.toggle('text-emerald-400',  heatmapEnabled);
+        btn.classList.toggle('ring-1',             heatmapEnabled);
+        btn.classList.toggle('ring-emerald-500',   heatmapEnabled);
+        btn.classList.toggle('bg-slate-700',       heatmapEnabled);
+        btn.classList.toggle('text-slate-400',     !heatmapEnabled);
+        if (heatmapEnabled) recomputeHeatmapLabels();
+        else heatmapLabels = [];
+        render();
+    });
+}
+
 // ─── Help modal ───────────────────────────────────────────────────────────────
 
 function setupHelp() {
@@ -2587,6 +2755,7 @@ setupEcho();
 setupOnboarding();
 setupColorModal();
 setupPlayersModal();
+setupHeatmap();
 setupHelp();
 setupMobile();
 setupScorePanel();

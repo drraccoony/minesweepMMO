@@ -58,6 +58,38 @@
         </div>
     </div>
 
+    {{-- Career stats --}}
+    <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Win / Loss Record</p>
+            <div class="flex items-baseline gap-2">
+                <span class="text-2xl font-bold font-mono text-emerald-400">{{ number_format($gamesWon) }}</span>
+                <span class="text-slate-500">W</span>
+                <span class="text-2xl font-bold font-mono text-red-400">{{ number_format($gamesLost) }}</span>
+                <span class="text-slate-500">L</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">{{ number_format($gamesPlayed) }} games played</p>
+        </div>
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Best Single-Game Score</p>
+            @if ($bestScore !== null)
+                <p class="text-2xl font-bold font-mono {{ $bestScore >= 0 ? 'text-emerald-400' : 'text-red-400' }}">
+                    {{ number_format($bestScore) }}
+                </p>
+            @else
+                <p class="text-2xl font-bold font-mono text-slate-500">—</p>
+            @endif
+        </div>
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Mines Hit</p>
+            <p class="text-2xl font-bold font-mono text-red-400">{{ number_format($minesHit) }}</p>
+        </div>
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow">
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Avg Cells / Game</p>
+            <p class="text-2xl font-bold font-mono text-slate-200">{{ number_format($avgCells) }}</p>
+        </div>
+    </div>
+
     {{-- Private game history --}}
     @if ($boardScores->isNotEmpty())
     <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">

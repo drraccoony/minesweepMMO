@@ -41,7 +41,20 @@ class PlayerController extends Controller
             ->orderByDesc('updated_at')
             ->get();
 
-        return view('player.profile', compact('player', 'boardScores'));
+        $gamesPlayed = $player->games_played;
+        $gamesWon    = $player->games_won;
+        $gamesLost   = max(0, $gamesPlayed - $gamesWon);
+        $minesHit    = $player->mines_hit;
+        $bestScore   = $player->best_score;
+        $avgCells    = $gamesPlayed > 0
+            ? round(($player->lifetime_cells_cleared + $player->cells_cleared) / ($gamesPlayed + 1))
+            : $player->cells_cleared;
+
+        return view('player.profile', compact(
+            'player', 'boardScores',
+            'gamesPlayed', 'gamesWon', 'gamesLost',
+            'minesHit', 'bestScore', 'avgCells'
+        ));
     }
 
     /**

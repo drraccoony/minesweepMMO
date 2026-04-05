@@ -80,9 +80,24 @@ class AdminController extends Controller
         /** @var GameBoard $board */
         $board = null;
         DB::transaction(function () use (&$board, $width, $height, $mineCount) {
+            $oldBoard = GameBoard::where('is_current', true)->first();
+            $oldBoardWon = $oldBoard && $oldBoard->status === 'won';
             GameBoard::where('is_current', true)->update(['is_current' => false]);
             $board = GameBoard::createFresh($width, $height, $mineCount);
-            DB::table('players')->update(['lifetime_score' => DB::raw('lifetime_score + score'), 'score' => 0, 'cells_cleared' => 0, 'win_flag_bonus' => null]);
+            DB::table('players')
+                ->where('score', '>', 0)
+                ->update([
+                    'best_score' => DB::raw('CASE WHEN best_score IS NULL OR score > best_score THEN score ELSE best_score END'),
+                ]);
+            DB::table('players')->update([
+                'lifetime_score'         => DB::raw('lifetime_score + score'),
+                'lifetime_cells_cleared' => DB::raw('lifetime_cells_cleared + cells_cleared'),
+                'games_played'           => DB::raw('games_played + 1'),
+                'games_won'              => $oldBoardWon ? DB::raw('games_won + 1') : DB::raw('games_won'),
+                'score'                  => 0,
+                'cells_cleared'          => 0,
+                'win_flag_bonus'         => null,
+            ]);
         });
 
         broadcast(new GameReset($board->width, $board->height, $board->mine_count));

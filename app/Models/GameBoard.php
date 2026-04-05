@@ -71,15 +71,18 @@ class GameBoard extends Model
     /**
      * Flood-reveal starting from (x, y).
      * Returns newly revealed cells as [[idx, count], ...].
+     * Stores [[idx, count, player_id], ...] internally (third element added for heatmap attribution).
      */
-    public function floodReveal(int $x, int $y): array
+    public function floodReveal(int $x, int $y, int $playerId = 0): array
     {
         $mineSet = array_flip($this->mines ?? []);
 
-        // Build O(1) lookup map from stored pairs
-        $revMap  = [];   // [idx => count]
-        foreach ($this->revealed ?? [] as [$idx, $count]) {
-            $revMap[$idx] = $count;
+        // Build O(1) lookup maps from stored tuples
+        $revMap    = [];   // idx => count
+        $playerMap = [];   // idx => player_id (preserved for pre-existing cells)
+        foreach ($this->revealed ?? [] as $entry) {
+            $revMap[$entry[0]]    = $entry[1];
+            $playerMap[$entry[0]] = $entry[2] ?? 0;
         }
 
         $flagSet = $this->flaggedIdxSet();
@@ -106,6 +109,7 @@ class GameBoard extends Model
 
             $count           = $this->adjacentMineCount($cx, $cy, $mineSet);
             $revMap[$idx]    = $count;
+            $playerMap[$idx] = $playerId;
             $newPairs[]      = [$idx, $count];
 
             if ($count === 0) {
@@ -119,10 +123,10 @@ class GameBoard extends Model
             }
         }
 
-        // Persist revealed as [[idx, count], ...]
+        // Persist revealed as [[idx, count, player_id], ...]
         $pairs = [];
         foreach ($revMap as $idx => $count) {
-            $pairs[] = [$idx, $count];
+            $pairs[] = [$idx, $count, $playerMap[$idx] ?? 0];
         }
         $this->revealed = $pairs;
 

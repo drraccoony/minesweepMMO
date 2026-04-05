@@ -111,12 +111,23 @@ class GameController extends Controller
             }, $rawFlagged);
         }
 
+        // Build revealer lookup for heatmap: player_id => {color, username}
+        $rawRevealed  = $board->revealed ?? [];
+        $revealerIds  = array_filter(array_unique(array_column($rawRevealed, 2)), fn($id) => $id > 0);
+        $revealers    = [];
+        if (!empty($revealerIds)) {
+            foreach (Player::whereIn('id', $revealerIds)->get(['id', 'color', 'username']) as $p) {
+                $revealers[$p->id] = ['color' => $p->color, 'username' => $p->username];
+            }
+        }
+
         return response()->json([
             'width'             => $board->width,
             'height'            => $board->height,
             'mine_count'        => $board->mine_count,
             'status'            => $board->status,
-            'revealed'          => $board->revealed ?? [],
+            'revealed'          => $rawRevealed,
+            'revealers'         => $revealers,
             'flagged'           => $flaggedForClient,
             'player_id'         => $player?->id,
             'player'            => $player ? (function () use ($player, $room, $board) {
@@ -208,7 +219,7 @@ class GameController extends Controller
             }
 
             // Safe BFS reveal
-            $newCells = $board->floodReveal($x, $y);
+            $newCells = $board->floodReveal($x, $y, $player->id);
             if ($board->isWon()) {
                 $board->status = 'won';
             }
@@ -247,6 +258,7 @@ class GameController extends Controller
             } else {
                 $player->decrement('score', 3);
                 $player->decrement('lifetime_score', 3);
+                $player->increment('mines_hit');
                 if ($finalStatus === 'won') {
                     $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
                 }
@@ -535,7 +547,7 @@ class GameController extends Controller
                     return $txData;
                 }
 
-                $newCells = $board->floodReveal($nx, $ny);
+                $newCells = $board->floodReveal($nx, $ny, $player->id);
                 foreach ($newCells as [$ci, $cc]) {
                     $revMap[$ci]      = $cc;   // keep local map current for subsequent iterations
                     $allNewCells[$ci] = [$ci, $cc];
@@ -583,6 +595,7 @@ class GameController extends Controller
             } else {
                 $player->decrement('score', 3);
                 $player->decrement('lifetime_score', 3);
+                $player->increment('mines_hit');
                 if ($finalStatus === 'won') {
                     $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
                 }
