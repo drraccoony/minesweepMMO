@@ -134,9 +134,32 @@
 
         {{-- Players list --}}
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
-            <h2 class="text-lg font-semibold mb-4">Players
-                <span class="ml-2 text-sm font-normal text-slate-400">({{ $players->count() }} total)</span>
-            </h2>
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h2 class="text-lg font-semibold">Players
+                    <span id="player-count" class="ml-2 text-sm font-normal text-slate-400">({{ $players->count() }} total)</span>
+                </h2>
+                @if ($players->isNotEmpty())
+                <div class="flex flex-wrap gap-2">
+                    <select id="filter-active"
+                            class="px-2 py-1 rounded-lg bg-slate-700 border border-slate-600 text-sm text-slate-200
+                                   focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <option value="">All players</option>
+                        <option value="3600">Active: last hour</option>
+                        <option value="86400">Active: last 24 h</option>
+                        <option value="604800">Active: last 7 days</option>
+                        <option value="2592000">Active: last 30 days</option>
+                        <option value="never">Never active</option>
+                    </select>
+                    <select id="sort-by"
+                            class="px-2 py-1 rounded-lg bg-slate-700 border border-slate-600 text-sm text-slate-200
+                                   focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <option value="joined">Sort: Joined</option>
+                        <option value="score">Sort: Score</option>
+                        <option value="active">Sort: Last Active</option>
+                    </select>
+                </div>
+                @endif
+            </div>
             @if ($players->isEmpty())
                 <p class="text-slate-500 text-sm">No players yet.</p>
             @else
@@ -151,15 +174,20 @@
                                 <th class="pb-2"></th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-slate-700/60">
+                        <tbody id="player-tbody" class="divide-y divide-slate-700/60">
                             @foreach ($players as $player)
-                                <tr class="group hover:bg-slate-700/30">
+                                <tr class="group hover:bg-slate-700/30"
+                                    data-joined="{{ $player->created_at->timestamp }}"
+                                    data-score="{{ $player->score }}"
+                                    data-last-active="{{ $player->last_active_at ? $player->last_active_at->timestamp : '' }}">
                                     <td class="py-2 pr-3">
                                         <span class="inline-block w-4 h-4 rounded-full border border-slate-600"
                                               style="background:{{ $player->color }}"></span>
                                     </td>
                                     <td class="py-2 pr-3 max-w-32">
-                                        <div class="font-medium text-slate-100 truncate" title="{{ $player->username }}">{{ $player->username }}</div>
+                                        <a href="{{ route('player.profile', ['username' => $player->username]) }}"
+                                           class="font-medium text-slate-100 hover:text-emerald-400 transition truncate block"
+                                           title="{{ $player->username }}">{{ $player->username }}</a>
                                         <div class="text-xs text-slate-500 mt-0.5">joined {{ $player->created_at->diffForHumans() }}</div>
                                         @if ($player->last_active_at)
                                         <div class="text-xs text-slate-500/70">active {{ $player->last_active_at->diffForHumans() }}</div>
@@ -183,6 +211,7 @@
                             @endforeach
                         </tbody>
                     </table>
+                    <p id="player-empty" class="hidden text-slate-500 text-sm mt-3">No players match the current filter.</p>
                 </div>
             @endif
         </div>
@@ -207,6 +236,64 @@
 
         [w, h, pct].forEach(el => el.addEventListener('input', update));
         update();
+    })();
+
+    (function () {
+        const tbody      = document.getElementById('player-tbody');
+        const filterSel  = document.getElementById('filter-active');
+        const sortSel    = document.getElementById('sort-by');
+        const countEl    = document.getElementById('player-count');
+        const emptyEl    = document.getElementById('player-empty');
+        if (!tbody || !filterSel || !sortSel) return;
+
+        const total = tbody.querySelectorAll('tr').length;
+
+        function applyFilterSort() {
+            const filterVal = filterSel.value;
+            const sortVal   = sortSel.value;
+            const now       = Math.floor(Date.now() / 1000);
+
+            let rows = Array.from(tbody.querySelectorAll('tr'));
+
+            // Filter
+            rows.forEach(row => {
+                const lastActive = row.dataset.lastActive;
+                let visible = true;
+                if (filterVal === 'never') {
+                    visible = lastActive === '';
+                } else if (filterVal !== '') {
+                    const cutoff = now - parseInt(filterVal, 10);
+                    visible = lastActive !== '' && parseInt(lastActive, 10) >= cutoff;
+                }
+                row.classList.toggle('hidden', !visible);
+            });
+
+            // Sort visible rows
+            const visible = rows.filter(r => !r.classList.contains('hidden'));
+            visible.sort((a, b) => {
+                if (sortVal === 'score') {
+                    return parseInt(b.dataset.score, 10) - parseInt(a.dataset.score, 10);
+                }
+                if (sortVal === 'active') {
+                    const ta = parseInt(a.dataset.lastActive, 10) || 0;
+                    const tb = parseInt(b.dataset.lastActive, 10) || 0;
+                    return tb - ta;
+                }
+                // joined (default): newest first
+                return parseInt(b.dataset.joined, 10) - parseInt(a.dataset.joined, 10);
+            });
+            visible.forEach(row => tbody.appendChild(row));
+
+            // Update count and empty state
+            const visibleCount = visible.length;
+            countEl.textContent = visibleCount === total
+                ? `(${total} total)`
+                : `(${visibleCount} of ${total})`;
+            emptyEl.classList.toggle('hidden', visibleCount > 0);
+        }
+
+        filterSel.addEventListener('change', applyFilterSort);
+        sortSel.addEventListener('change', applyFilterSort);
     })();
 </script>
 @endpush

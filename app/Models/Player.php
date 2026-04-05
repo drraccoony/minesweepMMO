@@ -24,4 +24,9 @@ class Player extends Model
     protected $hidden = ['password'];
 
     protected $casts = ['last_active_at' => 'datetime'];
+
+    public function boardScores()
+    {
+        return $this->hasMany(BoardScore::class);
+    }
 }

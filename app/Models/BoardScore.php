@@ -12,4 +12,9 @@ class BoardScore extends Model
     {
         return $this->belongsTo(Player::class);
     }
+
+    public function board()
+    {
+        return $this->belongsTo(GameBoard::class, 'board_id');
+    }
 }

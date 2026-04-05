@@ -14,6 +14,7 @@ Route::post('/game/reset', [GameController::class, 'reset']);
 Route::post('/game/cursor', [GameController::class, 'cursor']);
 Route::get('/game/players', [GameController::class, 'players']);
 
+Route::get('/player/{username}',       [PlayerController::class, 'profile'])->name('player.profile');
 Route::post('/player/join',            [PlayerController::class, 'join']);
 Route::post('/player/rejoin',          [PlayerController::class, 'rejoin']);
 Route::post('/player/color',           [PlayerController::class, 'changeColor']);

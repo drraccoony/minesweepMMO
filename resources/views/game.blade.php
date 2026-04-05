@@ -362,15 +362,16 @@
     {{-- ─── Profile panel (dropdown from avatar button) ─────────────────────── --}}
     <div id="profile-panel"
          class="hidden fixed top-12 right-4 z-30 bg-slate-800 border border-slate-600 rounded-xl shadow-2xl w-64 p-5">
-        <div class="flex items-center gap-3 mb-4">
+        <a id="profile-link" href="#"
+           class="flex items-center gap-3 mb-4 rounded-lg hover:bg-slate-700/50 transition -mx-1 px-1 py-1">
             <div id="profile-avatar-large"
                  class="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-xl shrink-0">
             </div>
             <div class="overflow-hidden">
                 <p id="profile-username" class="font-bold text-white truncate text-base"></p>
-                <p class="text-xs text-slate-400">Active player</p>
+                <p class="text-xs text-slate-400">View profile →</p>
             </div>
-        </div>
+        </a>
         <div class="bg-slate-900 rounded-lg p-3 mb-4">
             <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your 5-digit password</p>
             <div class="flex items-center justify-between gap-2">

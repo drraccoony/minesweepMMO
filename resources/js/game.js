@@ -1641,6 +1641,9 @@ function showProfile() {
     if (uEl) uEl.textContent = name;
     if (pEl) pEl.textContent = pass;
 
+    const link = document.getElementById('profile-link');
+    if (link) link.href = `/player/${encodeURIComponent(name)}`;
+
     document.getElementById('profile-panel').classList.remove('hidden');
 }
 
@@ -1936,7 +1939,8 @@ async function openPlayersModal() {
         top5.forEach((p, i) => {
             const isMe = p.id === state.myPlayerId;
             const row  = document.createElement('div');
-            row.className = 'flex items-center gap-3 ' + (isMe ? 'bg-emerald-900/40 ring-1 ring-emerald-600/50' : 'bg-slate-900/60') + ' rounded-xl px-3 py-2.5';
+            row.className = 'flex items-center gap-3 cursor-pointer ' + (isMe ? 'bg-emerald-900/40 ring-1 ring-emerald-600/50' : 'bg-slate-900/60 hover:bg-slate-700/60') + ' rounded-xl px-3 py-2.5 transition';
+            row.addEventListener('click', () => { window.location.href = `/player/${encodeURIComponent(p.username)}`; });
 
             // Rank / medal
             const rankEl = document.createElement('span');
@@ -2007,7 +2011,8 @@ async function openPlayersModal() {
             const isMe = p.id === state.myPlayerId;
 
             const row = document.createElement('div');
-            row.className = 'flex items-center gap-3 ' + (isMe ? 'bg-emerald-900/40 ring-1 ring-emerald-600/50' : 'bg-slate-900/60') + ' rounded-xl px-4 py-3';
+            row.className = 'flex items-center gap-3 cursor-pointer ' + (isMe ? 'bg-emerald-900/40 ring-1 ring-emerald-600/50' : 'bg-slate-900/60 hover:bg-slate-700/60') + ' rounded-xl px-4 py-3 transition';
+            row.addEventListener('click', () => { window.location.href = `/player/${encodeURIComponent(p.username)}`; });
 
             const avatar = document.createElement('div');
             avatar.className = 'w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0';
@@ -2035,7 +2040,8 @@ async function openPlayersModal() {
                 const jumpBtn = document.createElement('button');
                 jumpBtn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white text-xs font-semibold transition';
                 jumpBtn.textContent = '→ Jump';
-                jumpBtn.addEventListener('click', () => {
+                jumpBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
                     gotoCell(p.cursor_x, p.cursor_y);
                     closePlayersModal();
                 });

@@ -6,6 +6,7 @@ use App\Events\PlayerColorChanged;
 use App\Events\PlayerJoined;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Player;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -27,6 +28,21 @@ class PlayerController extends Controller
         '#f8fafc', // White
         '#94a3b8', // Silver
     ];
+
+    /**
+     * Public profile page for a player.
+     */
+    public function profile(string $username): View
+    {
+        $player = Player::whereRaw('LOWER(username) = LOWER(?)', [$username])->firstOrFail();
+
+        $boardScores = $player->boardScores()
+            ->with('board:id,width,height,mine_count,status,slug,created_at')
+            ->orderByDesc('updated_at')
+            ->get();
+
+        return view('player.profile', compact('player', 'boardScores'));
+    }
 
     /**
      * Register a new player and start their session.
