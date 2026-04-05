@@ -359,16 +359,14 @@
          class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-800 border border-slate-600 text-slate-200 text-sm font-medium rounded-xl shadow-2xl px-5 py-3 pointer-events-none transition-opacity duration-300">
     </div>
 
-    {{-- Timeout overlay --}}
+    {{-- Timeout tooltip (below HUD) --}}
     <div id="timeout-overlay"
-         class="hidden fixed inset-0 flex items-center justify-center z-20 pointer-events-none">
-        <div class="bg-red-950/80 backdrop-blur-xs border-2 border-red-500 rounded-2xl shadow-lg p-10 text-center max-w-sm w-full mx-4">
-            <div class="text-5xl mb-3">💥</div>
-            <h1 class="text-2xl font-bold text-red-300 mb-1">You hit a mine!</h1>
-            <p class="text-slate-400 text-sm mb-4">Break time; the board keeps going for everyone else.</p>
-            <p id="timeout-countdown" class="text-6xl font-mono font-bold text-red-400 tabular-nums"></p>
-            <p class="text-slate-500 text-xs mt-3">You can play again when the timer reaches 0:00</p>
-        </div>
+         class="hidden fixed top-18 left-1/2 -translate-x-1/2 z-50 pointer-events-none
+                flex items-center gap-2 px-4 py-2 rounded-full
+                bg-red-950/90 border border-red-700/70 shadow-md shadow-red-950/60 text-sm whitespace-nowrap">
+        <span class="text-base leading-none">💥</span>
+        <span class="text-red-200 font-medium">You hit a mine! You can resume play in</span>
+        <span id="timeout-countdown" class="text-red-300 mt-1 font-mono font-bold tabular-nums text-center"></span>
     </div>
 
     {{-- ─── Profile panel (dropdown from avatar button) ─────────────────────── --}}
