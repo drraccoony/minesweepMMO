@@ -41,6 +41,78 @@ php artisan boost:install
 
 Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
 
+## Running Reverb locally (via Sail)
+
+This project uses [Laravel Reverb](https://laravel.com/docs/reverb) for real-time WebSocket broadcasting, run through [Laravel Sail](https://laravel.com/docs/sail).
+
+### 1. Start Sail
+
+```bash
+./vendor/bin/sail up -d
+```
+
+Sail's `compose.yaml` already forwards the Reverb port to the host:
+
+```yaml
+ports:
+    - '${REVERB_PORT:-8080}:8080'
+```
+
+### 2. Check your `.env`
+
+The following should already be set for local development:
+
+```env
+BROADCAST_CONNECTION=reverb
+
+REVERB_APP_ID=...
+REVERB_APP_KEY=...
+REVERB_APP_SECRET=...
+REVERB_HOST=localhost
+REVERB_PORT=8080
+REVERB_SCHEME=http
+
+VITE_REVERB_APP_KEY="${REVERB_APP_KEY}"
+VITE_REVERB_HOST="${REVERB_HOST}"
+VITE_REVERB_PORT="${REVERB_PORT}"
+VITE_REVERB_SCHEME="${REVERB_SCHEME}"
+```
+
+`REVERB_HOST`/`REVERB_SCHEME`/`REVERB_PORT` are what your browser (frontend) uses to connect, so they should point at `localhost`, not the `laravel.test` container name. The `VITE_*` copies expose these values to the frontend build via Vite.
+
+### 3. Start the Reverb server
+
+In a separate terminal, run the Reverb server inside the Sail container:
+
+```bash
+./vendor/bin/sail artisan reverb:start
+```
+
+Add `--debug` while developing to see connection/message logs:
+
+```bash
+./vendor/bin/sail artisan reverb:start --debug
+```
+
+Note: the project's `composer dev` script (`php artisan serve` + queue + pail + `npm run dev`) does **not** start Reverb — it has to be run on its own as shown above.
+
+### 4. Start the Vite dev server
+
+```bash
+./vendor/bin/sail npm run dev
+```
+
+### 5. Verify it's working
+
+- Visit the app at `http://localhost` and open the browser console — you should see a successful WebSocket connection to `ws://localhost:8080`.
+- Trigger a broadcast event from the app (or `php artisan tinker` + `event(new YourEvent(...))`) and confirm it's received client-side.
+
+### Troubleshooting
+
+- **Connection refused**: make sure `sail up` is running and port `8080` isn't already in use on the host (`REVERB_PORT` in `.env` can be changed if it conflicts).
+- **CORS / origin errors**: check `allowed_origins` in `config/reverb.php` (defaults to `['*']`).
+- **Nothing received client-side**: confirm `BROADCAST_CONNECTION=reverb` in `.env` and that the queue worker is running if your events implement `ShouldBroadcast` via a queued job.
+
 ## Contributing
 
 Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).

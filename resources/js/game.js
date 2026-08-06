@@ -1810,23 +1810,19 @@ function buildColorPicker() {
     }
 }
 
+const ONBOARDING_TABS = ['new', 'return', 'support'];
+
 function switchOnboardingTab(tab) {
-    const isNew = tab === 'new';
-    document.getElementById('form-new').classList.toggle('hidden', !isNew);
-    document.getElementById('form-return').classList.toggle('hidden', isNew);
+    for (const name of ONBOARDING_TABS) {
+        const active = name === tab;
+        document.getElementById(`form-${name}`).classList.toggle('hidden', !active);
 
-    const newBtn    = document.getElementById('tab-new-btn');
-    const returnBtn = document.getElementById('tab-return-btn');
-
-    newBtn.classList.toggle('border-emerald-400', isNew);
-    newBtn.classList.toggle('text-emerald-400',   isNew);
-    newBtn.classList.toggle('border-transparent', !isNew);
-    newBtn.classList.toggle('text-slate-400',     !isNew);
-
-    returnBtn.classList.toggle('border-emerald-400', !isNew);
-    returnBtn.classList.toggle('text-emerald-400',   !isNew);
-    returnBtn.classList.toggle('border-transparent',  isNew);
-    returnBtn.classList.toggle('text-slate-400',      isNew);
+        const btn = document.getElementById(`tab-${name}-btn`);
+        btn.classList.toggle('border-emerald-400', active);
+        btn.classList.toggle('text-emerald-400',   active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-slate-400',     !active);
+    }
 }
 
 function showOnboarding(tab = 'new') {
@@ -1940,6 +1936,7 @@ function setupOnboarding() {
     buildColorPicker();
     document.getElementById('tab-new-btn').addEventListener('click', () => switchOnboardingTab('new'));
     document.getElementById('tab-return-btn').addEventListener('click', () => switchOnboardingTab('return'));
+    document.getElementById('tab-support-btn').addEventListener('click', () => switchOnboardingTab('support'));
 
     document.getElementById('btn-join').addEventListener('click', () => {
         const username = document.getElementById('input-username').value.trim();

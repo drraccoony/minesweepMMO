@@ -420,11 +420,15 @@
                 Donate
             </a>
         </div>
+        <a href="https://t.me/minesweep_online" target="_blank" rel="noopener noreferrer"
+            class="flex items-center justify-center gap-1.5 w-full py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm transition mb-2">
+            <span aria-hidden="true">💬</span> Telegram Group Chat
+        </a>
         <button id="btn-switch-account"
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
             Switch Account
         </button>
-        
+
     </div>
 
     {{-- ─── Color modal ────────────────────────────────────────────────────────── --}}
@@ -626,8 +630,12 @@
                     New Player
                 </button>
                 <button id="tab-return-btn"
-                    class="onboarding-tab pb-3 px-1 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+                    class="onboarding-tab pb-3 px-1 mr-6 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
                     Returning Player
+                </button>
+                <button id="tab-support-btn"
+                    class="onboarding-tab pb-3 px-1 text-sm font-semibold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+                    Support
                 </button>
             </div>
 
@@ -697,6 +705,17 @@
                         Send New Code
                     </button>
                 </div>
+            </div>
+
+            {{-- Support panel --}}
+            <div id="form-support" class="hidden px-6 pt-5 pb-2 space-y-4">
+                <p class="text-sm text-slate-300">
+                    Questions, bug reports, or just want to hang out with other players? Join our Telegram group chat.
+                </p>
+                <a href="https://t.me/minesweep_online" target="_blank" rel="noopener noreferrer"
+                    class="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold transition">
+                    <span aria-hidden="true">💬</span> Join us on Telegram
+                </a>
             </div>
 
             {{-- Spectate link --}}
