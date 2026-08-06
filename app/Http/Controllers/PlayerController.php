@@ -87,6 +87,7 @@ class PlayerController extends Controller
             'password' => Hash::make($plain),
             'color'    => $request->color,
         ]);
+        $player->recordActivity($request);
 
         session(['player_id' => $player->id]);
 
@@ -155,6 +156,8 @@ class PlayerController extends Controller
         if (!$player || !Hash::check($request->password, $player->password)) {
             return response()->json(['ok' => false, 'reason' => 'invalid_credentials'], 401);
         }
+
+        $player->recordActivity($request);
 
         session(['player_id' => $player->id]);
 

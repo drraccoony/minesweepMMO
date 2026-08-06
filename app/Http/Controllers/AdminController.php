@@ -182,6 +182,22 @@ class AdminController extends Controller
         return redirect()->route('admin')->with('success', "Private rooms {$label}.");
     }
 
+    public function toggleDeveloper(Request $request): RedirectResponse
+    {
+        if (!session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $player->is_developer = !$player->is_developer;
+        $player->save();
+
+        $label = $player->is_developer ? 'marked as a Developer' : 'no longer a Developer';
+        return redirect()->route('admin')->with('success', "{$player->username} {$label}.");
+    }
+
     public function resetPassword(Request $request): RedirectResponse
     {
         if (!session(self::SESSION_KEY)) {

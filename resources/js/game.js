@@ -56,7 +56,7 @@ function startCursorAnimLoop() {
         render();
         const now = Date.now();
         const animating = [...state.cursors.values()].some(
-            c => c.moveStart !== null && now < c.moveStart + CURSOR_ANIM_MS
+            c => c.isDeveloper || (c.moveStart !== null && now < c.moveStart + CURSOR_ANIM_MS)
         );
         if (animating) {
             cursorAnimFrame = requestAnimationFrame(loop);
@@ -67,7 +67,7 @@ function startCursorAnimLoop() {
     cursorAnimFrame = requestAnimationFrame(loop);
 }
 
-function recordCursor(playerId, cx, cy, color, username) {
+function recordCursor(playerId, cx, cy, color, username, isDeveloper = false) {
     const existing = state.cursors.get(playerId);
     const moved    = !existing || existing.cx !== cx || existing.cy !== cy;
     state.cursors.set(playerId, {
@@ -75,10 +75,10 @@ function recordCursor(playerId, cx, cy, color, username) {
         prevCx:    existing ? existing.cx : cx,
         prevCy:    existing ? existing.cy : cy,
         moveStart: moved ? Date.now() : (existing?.moveStart ?? null),
-        color, username,
+        color, username, isDeveloper,
         lastSeen:  Date.now(),
     });
-    if (moved) startCursorAnimLoop();
+    if (moved || isDeveloper) startCursorAnimLoop();
     // Refresh render every second while any cursor is active, to expire them on time
     if (!cursorRefreshTimer) {
         cursorRefreshTimer = setInterval(() => {
@@ -104,7 +104,7 @@ function startCursorPoll() {
         const data = await apiPost(`${API_PREFIX}/cursor`, { x: lastCursorCell.x, y: lastCursorCell.y });
         if (!data.ok) return;
         for (const c of data.cursors ?? []) {
-            recordCursor(c.playerId, c.x, c.y, c.color, c.username);
+            recordCursor(c.playerId, c.x, c.y, c.color, c.username, c.isDeveloper);
         }
     }, intervalMs);
 }
@@ -368,8 +368,11 @@ function drawCursors(cellPx, now) {
         const sx = drawCx * cellPx + pan.x;
         const sy = drawCy * cellPx + pan.y;
         if (sx + cellPx < 0 || sx > canvas.width || sy + cellPx < 0 || sy > canvas.height) continue;
+
+        const ringColor = c.isDeveloper ? rainbowGradient(sx, sy, cellPx, now) : c.color;
+
         // Colored ring around the cell
-        ctx.strokeStyle = c.color;
+        ctx.strokeStyle = ringColor;
         ctx.lineWidth = Math.max(2, cellPx * 0.07);
         ctx.strokeRect(sx + 1, sy + 1, cellPx - 2, cellPx - 2);
         // Username label above the cell
@@ -380,12 +383,22 @@ function drawCursors(cellPx, now) {
             const lh = fontSize + 4;
             ctx.fillStyle = 'rgba(0,0,0,0.65)';
             ctx.fillRect(sx, sy - lh, tw + 6, lh);
-            ctx.fillStyle = c.color;
+            ctx.fillStyle = c.isDeveloper ? `hsl(${(now / 8) % 360}, 90%, 65%)` : c.color;
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
             ctx.fillText(c.username, sx + 3, sy - lh / 2);
         }
     }
+}
+
+/** A looping multi-hue gradient used for Developer-flagged cursors. */
+function rainbowGradient(sx, sy, cellPx, now) {
+    const g = ctx.createLinearGradient(sx, sy, sx + cellPx, sy + cellPx);
+    const baseHue = (now / 8) % 360;
+    for (let i = 0; i <= 6; i++) {
+        g.addColorStop(i / 6, `hsl(${(baseHue + i * 60) % 360}, 90%, 60%)`);
+    }
+    return g;
 }
 
 function drawCell(cx, cy, cellPx, now) {
@@ -2180,8 +2193,12 @@ async function openPlayersModal() {
 
             // Name
             const nameEl = document.createElement('div');
-            nameEl.className = 'flex-1 font-semibold text-white text-sm truncate';
-            nameEl.textContent = p.username + (isMe ? ' (you)' : '');
+            nameEl.className = 'flex-1 min-w-0 flex items-center gap-1.5 font-semibold text-white text-sm';
+            const nameText = document.createElement('span');
+            nameText.className = 'truncate';
+            nameText.textContent = p.username + (isMe ? ' (you)' : '');
+            nameEl.appendChild(nameText);
+            if (p.is_developer) nameEl.appendChild(makeDevBadge(p.color));
 
             // Score
             const scoreEl = document.createElement('div');
@@ -2248,8 +2265,12 @@ async function openPlayersModal() {
             info.className = 'flex-1 min-w-0';
 
             const nameEl = document.createElement('div');
-            nameEl.className = 'font-semibold text-white text-sm truncate';
-            nameEl.textContent = p.username + (isMe ? ' (you)' : '');
+            nameEl.className = 'flex items-center gap-1.5 font-semibold text-white text-sm';
+            const nameText = document.createElement('span');
+            nameText.className = 'truncate';
+            nameText.textContent = p.username + (isMe ? ' (you)' : '');
+            nameEl.appendChild(nameText);
+            if (p.is_developer) nameEl.appendChild(makeDevBadge(p.color));
 
             const scoreEl = document.createElement('div');
             scoreEl.className = 'text-xs font-mono mt-0.5 ' + (p.score >= 0 ? 'text-emerald-400' : 'text-red-400');
@@ -2275,6 +2296,17 @@ async function openPlayersModal() {
             list.appendChild(row);
         }
     }
+}
+
+/** Small "DEV" pill for developer-flagged players, colored to match their chosen color. */
+function makeDevBadge(color) {
+    const badge = document.createElement('span');
+    badge.textContent = 'DEV';
+    badge.title = 'Developer';
+    badge.className = 'shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full';
+    badge.style.background = color;
+    badge.style.color = isLightColor(color) ? '#0f172a' : '#ffffff';
+    return badge;
 }
 
 function closePlayersModal() {

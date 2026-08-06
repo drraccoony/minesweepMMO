@@ -220,18 +220,28 @@
                         </thead>
                         <tbody id="player-tbody" class="divide-y divide-slate-700/60">
                             @foreach ($players as $player)
-                                <tr class="group hover:bg-slate-700/30"
+                                <tr class="group hover:bg-slate-700/30 player-row"
                                     data-joined="{{ $player->created_at->timestamp }}"
                                     data-score="{{ $player->score }}"
-                                    data-last-active="{{ $player->last_active_at ? $player->last_active_at->timestamp : '' }}">
+                                    data-last-active="{{ $player->last_active_at ? $player->last_active_at->timestamp : '' }}"
+                                    data-info-row="player-info-{{ $player->id }}">
                                     <td class="py-2 pr-3">
                                         <span class="inline-block w-4 h-4 rounded-full border border-slate-600"
                                               style="background:{{ $player->color }}"></span>
                                     </td>
                                     <td class="py-2 pr-3 max-w-32">
-                                        <a href="{{ route('player.profile', ['username' => $player->username]) }}"
-                                           class="font-medium text-slate-100 hover:text-emerald-400 transition truncate block"
-                                           title="{{ $player->username }}">{{ $player->username }}</a>
+                                        <div class="flex items-center gap-1.5">
+                                            <a href="{{ route('player.profile', ['username' => $player->username]) }}"
+                                               class="font-medium text-slate-100 hover:text-emerald-400 transition truncate block"
+                                               title="{{ $player->username }}">{{ $player->username }}</a>
+                                            @if ($player->is_developer)
+                                            <span title="Developer"
+                                                  class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                                                  style="background: {{ $player->color }}; color: {{ \App\Models\Player::textColorFor($player->color) }};">
+                                                DEV
+                                            </span>
+                                            @endif
+                                        </div>
                                         <div class="text-xs text-slate-500 mt-0.5">joined {{ $player->created_at->diffForHumans() }}</div>
                                         @if ($player->last_active_at)
                                         <div class="text-xs text-slate-500/70">active {{ $player->last_active_at->diffForHumans() }}</div>
@@ -240,16 +250,46 @@
                                     <td class="py-2 pr-3 text-right tabular-nums text-emerald-400 font-mono">{{ number_format($player->score) }}</td>
                                     <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ $flagCounts[$player->id] ?? 0 }}</td>
                                     <td class="py-2">
-                                        <form method="POST" action="{{ route('admin.reset-password') }}"
-                                              onsubmit="return confirm('Reset password for {{ addslashes($player->username) }}?')">
-                                            @csrf
-                                            <input type="hidden" name="player_id" value="{{ $player->id }}">
-                                            <button type="submit"
-                                                    class="px-2 py-0.5 rounded text-xs bg-amber-700 hover:bg-amber-600
-                                                           active:bg-amber-800 text-white font-semibold transition">
-                                                Reset pw
+                                        <div class="flex items-center gap-1.5 justify-end">
+                                            <button type="button"
+                                                    class="btn-toggle-info px-2 py-0.5 rounded text-xs bg-slate-600 hover:bg-slate-500
+                                                           active:bg-slate-700 text-white font-semibold transition"
+                                                    data-target="player-info-{{ $player->id }}">
+                                                Info
                                             </button>
-                                        </form>
+                                            <form method="POST" action="{{ route('admin.toggle-developer') }}">
+                                                @csrf
+                                                <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                                <button type="submit"
+                                                        class="px-2 py-0.5 rounded text-xs font-semibold transition
+                                                               {{ $player->is_developer
+                                                                   ? 'bg-violet-700 hover:bg-violet-600 active:bg-violet-800 text-white'
+                                                                   : 'bg-slate-600 hover:bg-slate-500 active:bg-slate-700 text-white' }}">
+                                                    {{ $player->is_developer ? 'Unmark Dev' : 'Mark Dev' }}
+                                                </button>
+                                            </form>
+                                            <form method="POST" action="{{ route('admin.reset-password') }}"
+                                                  onsubmit="return confirm('Reset password for {{ addslashes($player->username) }}?')">
+                                                @csrf
+                                                <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                                <button type="submit"
+                                                        class="px-2 py-0.5 rounded text-xs bg-amber-700 hover:bg-amber-600
+                                                               active:bg-amber-800 text-white font-semibold transition">
+                                                    Reset pw
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr id="player-info-{{ $player->id }}" class="hidden player-info-row">
+                                    <td></td>
+                                    <td colspan="4" class="pb-2 pr-3">
+                                        <div class="bg-slate-900 rounded-lg px-3 py-2 text-xs text-slate-400 space-y-1">
+                                            <p><span class="text-slate-500">Last known IP:</span>
+                                                <span class="font-mono text-slate-300">{{ $player->last_ip ?? '—' }}</span></p>
+                                            <p class="break-all"><span class="text-slate-500">User agent:</span>
+                                                <span class="text-slate-300">{{ $player->user_agent ?? '—' }}</span></p>
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach
@@ -290,16 +330,16 @@
         const emptyEl    = document.getElementById('player-empty');
         if (!tbody || !filterSel || !sortSel) return;
 
-        const total = tbody.querySelectorAll('tr').length;
+        const total = tbody.querySelectorAll('tr.player-row').length;
 
         function applyFilterSort() {
             const filterVal = filterSel.value;
             const sortVal   = sortSel.value;
             const now       = Math.floor(Date.now() / 1000);
 
-            let rows = Array.from(tbody.querySelectorAll('tr'));
+            let rows = Array.from(tbody.querySelectorAll('tr.player-row'));
 
-            // Filter
+            // Filter (also collapse/hide the paired info row so it can't be left dangling)
             rows.forEach(row => {
                 const lastActive = row.dataset.lastActive;
                 let visible = true;
@@ -310,6 +350,9 @@
                     visible = lastActive !== '' && parseInt(lastActive, 10) >= cutoff;
                 }
                 row.classList.toggle('hidden', !visible);
+
+                const infoRow = document.getElementById(row.dataset.infoRow);
+                if (infoRow && !visible) infoRow.classList.add('hidden');
             });
 
             // Sort visible rows
@@ -326,7 +369,11 @@
                 // joined (default): newest first
                 return parseInt(b.dataset.joined, 10) - parseInt(a.dataset.joined, 10);
             });
-            visible.forEach(row => tbody.appendChild(row));
+            visible.forEach(row => {
+                tbody.appendChild(row);
+                const infoRow = document.getElementById(row.dataset.infoRow);
+                if (infoRow) tbody.appendChild(infoRow);
+            });
 
             // Update count and empty state
             const visibleCount = visible.length;
@@ -338,6 +385,15 @@
 
         filterSel.addEventListener('change', applyFilterSort);
         sortSel.addEventListener('change', applyFilterSort);
+    })();
+
+    (function () {
+        document.querySelectorAll('.btn-toggle-info').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = document.getElementById(btn.dataset.target);
+                if (target) target.classList.toggle('hidden');
+            });
+        });
     })();
 </script>
 @endpush

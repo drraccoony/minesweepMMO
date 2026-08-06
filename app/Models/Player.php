@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 
 class Player extends Model
 {
@@ -11,6 +12,7 @@ class Player extends Model
         'email',
         'password',
         'color',
+        'is_developer',
         'score',
         'lifetime_score',
         'cells_cleared',
@@ -21,6 +23,8 @@ class Player extends Model
         'best_score',
         'lifetime_cells_cleared',
         'last_active_at',
+        'last_ip',
+        'user_agent',
         'cursor_x',
         'cursor_y',
         'current_board_id',
@@ -28,10 +32,36 @@ class Player extends Model
 
     protected $hidden = ['password'];
 
-    protected $casts = ['last_active_at' => 'datetime'];
+    protected $casts = [
+        'last_active_at' => 'datetime',
+        'is_developer'   => 'boolean',
+    ];
 
     public function boardScores()
     {
         return $this->hasMany(BoardScore::class);
+    }
+
+    /**
+     * Readable text color (#0f172a or #ffffff) for a background of the given hex color.
+     * Mirrors the isLightColor() contrast formula used client-side in game.js.
+     */
+    public static function textColorFor(string $hex): string
+    {
+        $r = hexdec(substr($hex, 1, 2));
+        $g = hexdec(substr($hex, 3, 2));
+        $b = hexdec(substr($hex, 5, 2));
+        return ($r * 0.299 + $g * 0.587 + $b * 0.114) > 170 ? '#0f172a' : '#ffffff';
+    }
+
+    /**
+     * Stamp last-seen activity, IP, and user agent from the current request.
+     */
+    public function recordActivity(Request $request): void
+    {
+        $this->last_active_at = now();
+        $this->last_ip         = $request->ip();
+        $this->user_agent      = substr((string) $request->userAgent(), 0, 512);
+        $this->save();
     }
 }

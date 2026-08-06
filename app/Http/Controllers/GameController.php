@@ -174,8 +174,7 @@ class GameController extends Controller
         if (!$player) {
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
-        $player->last_active_at = now();
-        $player->save();
+        $player->recordActivity($request);
 
         // ── DB transaction: board reads/writes only, no external I/O ─────────
         $txResult = DB::transaction(function () use ($x, $y, $player, $room) {
@@ -399,8 +398,7 @@ class GameController extends Controller
         if (!$player) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
-        $player->last_active_at = now();
-        $player->save();
+        $player->recordActivity($request);
 
         $txResult = DB::transaction(function () use ($x, $y, $playerId, $player, $room, $channel) {
             $board = $this->boardLockQuery($room)->lockForUpdate()->firstOrFail();
@@ -557,8 +555,7 @@ class GameController extends Controller
         if (!$player) {
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
-        $player->last_active_at = now();
-        $player->save();
+        $player->recordActivity($request);
 
         $txResult = DB::transaction(function () use ($x, $y, $player, $room) {
             $board = $this->boardLockQuery($room)->lockForUpdate()->firstOrFail();
@@ -791,14 +788,15 @@ class GameController extends Controller
         }
 
         $others = $query
-            ->select(['id', 'username', 'color', 'cursor_x', 'cursor_y'])
+            ->select(['id', 'username', 'color', 'cursor_x', 'cursor_y', 'is_developer'])
             ->get()
             ->map(fn ($p) => [
-                'playerId' => $p->id,
-                'x'        => $p->cursor_x,
-                'y'        => $p->cursor_y,
-                'color'    => $p->color,
-                'username' => $p->username,
+                'playerId'    => $p->id,
+                'x'           => $p->cursor_x,
+                'y'           => $p->cursor_y,
+                'color'       => $p->color,
+                'username'    => $p->username,
+                'isDeveloper' => $p->is_developer,
             ]);
 
         return response()->json(['ok' => true, 'cursors' => $others]);
@@ -827,9 +825,9 @@ class GameController extends Controller
                 ->orderByDesc('board_scores.score')
                 ->limit(5)
                 ->join('players', 'players.id', '=', 'board_scores.player_id')
-                ->select('board_scores.player_id as id', 'players.username', 'players.color', 'board_scores.score')
+                ->select('board_scores.player_id as id', 'players.username', 'players.color', 'players.is_developer', 'board_scores.score')
                 ->get()
-                ->map(fn ($r) => ['id' => $r->id, 'username' => $r->username, 'color' => $r->color, 'score' => $r->score]);
+                ->map(fn ($r) => ['id' => $r->id, 'username' => $r->username, 'color' => $r->color, 'is_developer' => (bool) $r->is_developer, 'score' => $r->score]);
 
             // My rank in this room
             $myRank = null;
@@ -843,15 +841,16 @@ class GameController extends Controller
 
             $players = Player::where('current_board_id', $boardId)
                 ->where('last_active_at', '>=', now()->subSeconds($ttl))
-                ->select(['id', 'username', 'color', 'cursor_x', 'cursor_y'])
+                ->select(['id', 'username', 'color', 'is_developer', 'cursor_x', 'cursor_y'])
                 ->get()
                 ->map(fn ($p) => [
-                    'id'       => $p->id,
-                    'username' => $p->username,
-                    'color'    => $p->color,
-                    'score'    => $boardScores[$p->id] ?? 0,
-                    'cursor_x' => $p->cursor_x,
-                    'cursor_y' => $p->cursor_y,
+                    'id'           => $p->id,
+                    'username'     => $p->username,
+                    'color'        => $p->color,
+                    'is_developer' => $p->is_developer,
+                    'score'        => $boardScores[$p->id] ?? 0,
+                    'cursor_x'     => $p->cursor_x,
+                    'cursor_y'     => $p->cursor_y,
                 ])
                 ->sortByDesc('score')
                 ->values();
@@ -864,13 +863,14 @@ class GameController extends Controller
         // Top 5 by current-game score
         $top5 = Player::orderByDesc('score')
             ->limit(5)
-            ->select(['id', 'username', 'color', 'score'])
+            ->select(['id', 'username', 'color', 'is_developer', 'score'])
             ->get()
             ->map(fn ($p) => [
-                'id'       => $p->id,
-                'username' => $p->username,
-                'color'    => $p->color,
-                'score'    => $p->score,
+                'id'           => $p->id,
+                'username'     => $p->username,
+                'color'        => $p->color,
+                'is_developer' => $p->is_developer,
+                'score'        => $p->score,
             ]);
 
         // Caller's rank (1-based), null if not logged in
@@ -885,16 +885,17 @@ class GameController extends Controller
         // Recently active public-game players only
         $players = Player::where('last_active_at', '>=', now()->subSeconds($ttl))
             ->whereNull('current_board_id')
-            ->select(['id', 'username', 'color', 'score', 'cursor_x', 'cursor_y'])
+            ->select(['id', 'username', 'color', 'is_developer', 'score', 'cursor_x', 'cursor_y'])
             ->orderByDesc('score')
             ->get()
             ->map(fn ($p) => [
-                'id'       => $p->id,
-                'username' => $p->username,
-                'color'    => $p->color,
-                'score'    => $p->score,
-                'cursor_x' => $p->cursor_x,
-                'cursor_y' => $p->cursor_y,
+                'id'           => $p->id,
+                'username'     => $p->username,
+                'color'        => $p->color,
+                'is_developer' => $p->is_developer,
+                'score'        => $p->score,
+                'cursor_x'     => $p->cursor_x,
+                'cursor_y'     => $p->cursor_y,
             ]);
 
         return response()->json([

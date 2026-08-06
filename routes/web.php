@@ -40,6 +40,7 @@ Route::post('/admin/login',          [AdminController::class, 'login'])->name('a
 Route::post('/admin/logout',         [AdminController::class, 'logout'])->name('admin.logout');
 Route::post('/admin/new-game',       [AdminController::class, 'newGame'])->name('admin.new-game');
 Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.reset-password');
+Route::post('/admin/toggle-developer', [AdminController::class, 'toggleDeveloper'])->name('admin.toggle-developer');
 Route::post('/admin/toggle-chording',      [AdminController::class, 'toggleChording'])->name('admin.toggle-chording');
 Route::post('/admin/toggle-private-rooms', [AdminController::class, 'togglePrivateRooms'])->name('admin.toggle-private-rooms');
 Route::get('/admin/private-games',         [AdminController::class, 'privateGames'])->name('admin.private-games');
