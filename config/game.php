@@ -79,4 +79,48 @@ return [
     */
     'color_change_cooldown' => (int) env('GAME_COLOR_CHANGE_COOLDOWN', 1800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Mutation definitions
+    |--------------------------------------------------------------------------
+    |
+    | Each entry defines a game mutation with an icon, display name, and a
+    | description shown to players when they load a page with active mutations.
+    | This is the single source of truth used by both the admin panel and the
+    | in-game mutations modal.
+    |
+    */
+    'mutations' => [
+        'hardcore' => [
+            'icon' => '☠️',
+            'name' => 'Hardcore',
+            'desc' => '30-minute timeout on mine hits instead of the default 3 minutes.',
+        ],
+        'high_stakes' => [
+            'icon' => '💸',
+            'name' => 'High Stakes',
+            'desc' => 'Hitting a mine costs -30 points instead of the usual -3.',
+        ],
+        'no_flagging' => [
+            'icon' => '🚫',
+            'name' => 'No Flagging',
+            'desc' => 'Flags are disabled. Win by revealing all non-mine cells.',
+        ],
+        'purists_wet_dream' => [
+            'icon' => '🧹',
+            'name' => "Purist's Wet Dream",
+            'desc' => 'Chording is disabled. Every cell must be opened individually.',
+        ],
+        'fog_of_war' => [
+            'icon' => '🌫️',
+            'name' => 'Fog of War',
+            'desc' => 'Mine numbers are only visible to the player who revealed that cell.',
+        ],
+        'battle_royale' => [
+            'icon' => '⚔️',
+            'name' => 'Territory Control',
+            'desc' => 'Your first reveal is free. After that, you can only reveal or flag cells adjacent to your own territory.',
+        ],
+    ],
+
 ];

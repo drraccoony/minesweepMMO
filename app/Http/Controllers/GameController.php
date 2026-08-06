@@ -141,6 +141,7 @@ class GameController extends Controller
             'is_admin'          => (bool) session('admin_authed', false),
             'chording_enabled'       => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'private_rooms_enabled'  => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
+            'mutations'              => $room ? [] : ($board->mutations ?? []),
         ]);
     }
 
@@ -204,13 +205,46 @@ class GameController extends Controller
                 return ['result' => ['ok' => false, 'reason' => 'already_done']];
             }
 
+            // Battle Royale: after first reveal, every reveal must be adjacent to own territory.
+            if (!$room && $board->hasMutation('battle_royale')) {
+                $playerCells = [];
+                foreach ($board->revealed ?? [] as $entry) {
+                    if (($entry[2] ?? 0) === $player->id) {
+                        $playerCells[$entry[0]] = true;
+                    }
+                }
+                if (!empty($playerCells)) {
+                    $adjacent = false;
+                    for ($dy = -1; $dy <= 1 && !$adjacent; $dy++) {
+                        for ($dx = -1; $dx <= 1 && !$adjacent; $dx++) {
+                            if ($dx === 0 && $dy === 0) continue;
+                            $nx = $x + $dx;
+                            $ny = $y + $dy;
+                            if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
+                                if (isset($playerCells[$ny * $board->width + $nx])) {
+                                    $adjacent = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!$adjacent) {
+                        return ['result' => ['ok' => false, 'reason' => 'out_of_territory']];
+                    }
+                }
+            }
+
             // Mine hit — flag the cell as a confirmed mine so others can't accidentally trigger it,
             // then bail from the transaction (timeout is written to cache outside).
             if (array_key_exists($idx, $mineSet)) {
                 $board->flagged = array_merge($board->flagged ?? [], [[$idx, $player->id, time(), true]]);
                 if ($board->isWon()) $board->status = 'won';
                 $board->save();
-                $txData = ['result' => ['__mine_hit' => true, 'idx' => $idx], 'finalStatus' => $board->status, 'boardId' => $board->id];
+                $txData = [
+                    'result'      => ['__mine_hit' => true, 'idx' => $idx],
+                    'finalStatus' => $board->status,
+                    'boardId'     => $board->id,
+                    'mutations'   => $board->mutations ?? [],
+                ];
                 if ($board->status === 'won') {
                     $txData['flagged'] = $board->flagged;
                     $txData['mineSet'] = array_flip($board->mines ?? []);
@@ -246,18 +280,20 @@ class GameController extends Controller
 
         // Mine hit: write timeout to cache and broadcast outside the transaction
         if ($result['__mine_hit'] ?? false) {
-            $cooldown = config('game.mine_cooldown', 180);
+            $mutations    = $txResult['mutations'] ?? [];
+            $cooldown     = in_array('hardcore', $mutations) ? 1800 : config('game.mine_cooldown', 180);
+            $minePenalty  = in_array('high_stakes', $mutations) ? 30 : 3;
             $until = time() + $cooldown;
             $triggeredAt = time();
             Cache::put($this->timeoutKey($room, $playerId), $until, $cooldown);
             $finalStatus = $txResult['finalStatus'] ?? 'playing';
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0]);
-                $bs->decrement('score', 3);
+                $bs->decrement('score', $minePenalty);
                 $mineHitScore = $bs->fresh()->score;
             } else {
-                $player->decrement('score', 3);
-                $player->decrement('lifetime_score', 3);
+                $player->decrement('score', $minePenalty);
+                $player->decrement('lifetime_score', $minePenalty);
                 $player->increment('mines_hit');
                 if ($finalStatus === 'won') {
                     $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
@@ -338,6 +374,14 @@ class GameController extends Controller
         $room    = $request->attributes->get('room') ?? $request->route('room');
         $channel = $this->boardChannel($room);
 
+        // No-flagging mutation (public game only): block all flag actions
+        if (!$room) {
+            $board = GameBoard::current();
+            if ($board->hasMutation('no_flagging')) {
+                return response()->json(['ok' => false, 'reason' => 'no_flagging']);
+            }
+        }
+
         $timeoutUntil = Cache::get($this->timeoutKey($room, $playerId));
         if ($timeoutUntil && $timeoutUntil > time()) {
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
@@ -373,6 +417,34 @@ class GameController extends Controller
             $revIdxs = array_flip(array_column($board->revealed ?? [], 0));
             if (isset($revIdxs[$idx])) {
                 return ['result' => ['ok' => false, 'reason' => 'already_revealed'], 'event' => null];
+            }
+
+            // Battle Royale: can only flag cells adjacent to own territory
+            if (!$room && $board->hasMutation('battle_royale')) {
+                $playerCells = [];
+                foreach ($board->revealed ?? [] as $entry) {
+                    if (($entry[2] ?? 0) === $playerId) {
+                        $playerCells[$entry[0]] = true;
+                    }
+                }
+                if (!empty($playerCells)) {
+                    $adjacent = false;
+                    for ($dy = -1; $dy <= 1 && !$adjacent; $dy++) {
+                        for ($dx = -1; $dx <= 1 && !$adjacent; $dx++) {
+                            if ($dx === 0 && $dy === 0) continue;
+                            $nx = $x + $dx;
+                            $ny = $y + $dy;
+                            if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
+                                if (isset($playerCells[$ny * $board->width + $nx])) {
+                                    $adjacent = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!$adjacent) {
+                        return ['result' => ['ok' => false, 'reason' => 'out_of_territory'], 'event' => null];
+                    }
+                }
             }
 
             // Normalize to [[idx, player_id], ...], dropping any legacy plain-int entries
@@ -468,6 +540,14 @@ class GameController extends Controller
         $room    = $request->attributes->get('room') ?? $request->route('room');
         $channel = $this->boardChannel($room);
 
+        // Purist's Wet Dream mutation: chording always disabled regardless of global toggle
+        if (!$room) {
+            $boardCheck = GameBoard::current();
+            if ($boardCheck->hasMutation('purists_wet_dream')) {
+                return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
+            }
+        }
+
         $timeoutUntil = Cache::get($this->timeoutKey($room, $playerId));
         if ($timeoutUntil && $timeoutUntil > time()) {
             return response()->json(['ok' => false, 'reason' => 'timeout', 'until' => $timeoutUntil]);
@@ -539,7 +619,12 @@ class GameController extends Controller
                     $board->flagged = array_merge($board->flagged ?? [], [[$nIdx, $player->id, time(), true]]);
                     if ($board->isWon()) $board->status = 'won';
                     $board->save();
-                    $txData = ['result' => ['__mine_hit' => true, 'idx' => $nIdx], 'finalStatus' => $board->status, 'boardId' => $board->id];
+                    $txData = [
+                        'result'      => ['__mine_hit' => true, 'idx' => $nIdx],
+                        'finalStatus' => $board->status,
+                        'boardId'     => $board->id,
+                        'mutations'   => $board->mutations ?? [],
+                    ];
                     if ($board->status === 'won') {
                         $txData['flagged'] = $board->flagged;
                         $txData['mineSet'] = array_flip($board->mines ?? []);
@@ -583,18 +668,20 @@ class GameController extends Controller
         $result = $txResult['result'];
 
         if ($result['__mine_hit'] ?? false) {
-            $cooldown = config('game.mine_cooldown', 180);
+            $mutations    = $txResult['mutations'] ?? [];
+            $cooldown     = in_array('hardcore', $mutations) ? 1800 : config('game.mine_cooldown', 180);
+            $minePenalty  = in_array('high_stakes', $mutations) ? 30 : 3;
             $until = time() + $cooldown;
             $triggeredAt = time();
             Cache::put($this->timeoutKey($room, $playerId), $until, $cooldown);
             $finalStatus = $txResult['finalStatus'] ?? 'playing';
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0]);
-                $bs->decrement('score', 3);
+                $bs->decrement('score', $minePenalty);
                 $mineHitScore = $bs->fresh()->score;
             } else {
-                $player->decrement('score', 3);
-                $player->decrement('lifetime_score', 3);
+                $player->decrement('score', $minePenalty);
+                $player->decrement('lifetime_score', $minePenalty);
                 $player->increment('mines_hit');
                 if ($finalStatus === 'won') {
                     $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);

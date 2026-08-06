@@ -15,6 +15,7 @@ class GameReset implements ShouldBroadcastNow
         public readonly int    $height,
         public readonly int    $mineCount,
         public readonly string $channel = 'game',
+        public readonly array  $mutations = [],
     ) {}
 
     public function broadcastOn(): Channel

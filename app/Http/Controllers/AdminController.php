@@ -37,6 +37,7 @@ class AdminController extends Controller
             'flagCounts'           => $flagCounts,
             'chordingEnabled'      => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'privateRoomsEnabled'  => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
+            'activeMutations'      => $authed ? (GameBoard::current()->mutations ?? []) : [],
         ]);
     }
 
@@ -67,23 +68,26 @@ class AdminController extends Controller
         }
 
         $data = $request->validate([
-            'width'      => ['required', 'integer', 'min:10', 'max:500'],
-            'height'     => ['required', 'integer', 'min:10', 'max:500'],
-            'mine_pct'   => ['required', 'numeric', 'min:1', 'max:90'],
+            'width'       => ['required', 'integer', 'min:10', 'max:500'],
+            'height'      => ['required', 'integer', 'min:10', 'max:500'],
+            'mine_pct'    => ['required', 'numeric', 'min:1', 'max:90'],
+            'mutations'   => ['nullable', 'array'],
+            'mutations.*' => ['in:hardcore,high_stakes,no_flagging,purists_wet_dream,fog_of_war,battle_royale'],
         ]);
 
         $width     = (int) $data['width'];
         $height    = (int) $data['height'];
         $mineCount = (int) round($width * $height * $data['mine_pct'] / 100);
         $mineCount = max(1, $mineCount);
+        $mutations = array_values($data['mutations'] ?? []);
 
         /** @var GameBoard $board */
         $board = null;
-        DB::transaction(function () use (&$board, $width, $height, $mineCount) {
+        DB::transaction(function () use (&$board, $width, $height, $mineCount, $mutations) {
             $oldBoard = GameBoard::where('is_current', true)->first();
             $oldBoardWon = $oldBoard && $oldBoard->status === 'won';
             GameBoard::where('is_current', true)->update(['is_current' => false]);
-            $board = GameBoard::createFresh($width, $height, $mineCount);
+            $board = GameBoard::createFresh($width, $height, $mineCount, $mutations);
             DB::table('players')
                 ->where('score', '>', 0)
                 ->update([
@@ -100,7 +104,7 @@ class AdminController extends Controller
             ]);
         });
 
-        broadcast(new GameReset($board->width, $board->height, $board->mine_count));
+        broadcast(new GameReset($board->width, $board->height, $board->mine_count, 'game', $board->mutations ?? []));
 
         return redirect()->route('admin')->with('success',
             "New {$width}×{$height} game created with {$mineCount} mines.");

@@ -33,7 +33,7 @@
     <meta name="twitter:image" content="{{ asset('images/thumb2.png') }}">
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -51,6 +51,8 @@
         <span id="hud-status"  class="text-slate-300 truncate">Loading…</span>
         <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>
         <span id="hud-flags"   class="text-slate-400 opacity-0 hidden md:inline shrink-0"></span>
+        {{-- Mutation pill — populated by JS, only visible for public game --}}
+        <button id="hud-mutations" class="hidden items-center gap-1 shrink-0 text-xs border px-2 py-0.5 rounded-full whitespace-nowrap font-sans text-purple-300 border-purple-700/60 bg-purple-950/70 hover:bg-purple-900/70 transition" type="button"></button>
         <div class="ml-auto flex items-center gap-2 shrink-0">
             {{-- Score display — hidden until player is registered --}}
             <span id="hud-score"
@@ -190,7 +192,7 @@
         <div class="space-y-0.5 text-xs text-slate-500 mb-4">
             <div>+1 pt per cell revealed</div>
             <div>+3 bonus every 5 cells cleared</div>
-            <div>−3 pts per mine hit</div>
+            <div id="sp-mine-penalty">−3 pts per mine hit</div>
             <div>+1 per valid flag at game end</div>
         </div>
 
@@ -707,6 +709,26 @@
 
         </div>
     </div>
+    {{-- ─── Mutations modal ──────────────────────────────────────────────── --}}
+    <div id="mutations-modal"
+         class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-md mx-4">
+            <div class="px-6 pt-6 pb-4">
+                <h2 class="text-xl font-bold text-white mb-1">Special Rules Active</h2>
+                <p class="text-slate-400 text-sm mb-5">This game has mutations that change the normal rules.</p>
+                <div id="mutations-modal-list" class="space-y-4">
+                    {{-- Populated by JS --}}
+                </div>
+            </div>
+            <div class="px-6 pb-6 pt-2">
+                <button id="btn-mutations-modal-close"
+                    class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
+                    Got it, let's play!
+                </button>
+            </div>
+        </div>
+    </div>
+
     {{-- ─── Players modal ──────────────────────────────────────────────────── --}}
     <div id="players-modal"
          class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">

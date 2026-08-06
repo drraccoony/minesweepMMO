@@ -6,17 +6,18 @@ use Illuminate\Database\Eloquent\Model;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'is_current', 'slug', 'owner_id'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'owner_id'];
 
     protected $casts = [
-        'mines'    => 'array',   // [idx, ...]
-        'revealed' => 'array',   // [[idx, count], ...]
-        'flagged'  => 'array',   // [[idx, player_id], ...]
+        'mines'     => 'array',   // [idx, ...]
+        'revealed'  => 'array',   // [[idx, count], ...]
+        'flagged'   => 'array',   // [[idx, player_id], ...]
+        'mutations' => 'array',   // ['hardcore', 'high_stakes', ...]
     ];
 
     // ─── Factory ─────────────────────────────────────────────────────────────
 
-    public static function createFresh(int $width = 200, int $height = 100, int $mineCount = 3600): self
+    public static function createFresh(int $width = 200, int $height = 100, int $mineCount = 3600, array $mutations = []): self
     {
         return static::create([
             'width'      => $width,
@@ -26,8 +27,14 @@ class GameBoard extends Model
             'revealed'   => [],
             'flagged'    => [],
             'status'     => 'new',
+            'mutations'  => array_values($mutations),
             'is_current' => true,
         ]);
+    }
+
+    public function hasMutation(string $mutation): bool
+    {
+        return in_array($mutation, $this->mutations ?? [], true);
     }
 
     public static function current(): self
@@ -138,6 +145,10 @@ class GameBoard extends Model
         $mines = $this->mines ?? [];
         if (count($this->revealed ?? []) < ($this->width * $this->height - count($mines))) {
             return false;
+        }
+        // No-flagging mutation: win as soon as all non-mine cells are revealed
+        if ($this->hasMutation('no_flagging')) {
+            return true;
         }
         $flaggedSet = $this->flaggedIdxSet();
         foreach ($mines as $mineIdx) {

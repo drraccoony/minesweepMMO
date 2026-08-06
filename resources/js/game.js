@@ -35,6 +35,7 @@ const state = {
     detonatedFlags: new Set(),     // idx of cells that are permanently flagged mine hits
     isAdmin:        false,         // true when an admin session cookie is present
     chordingEnabled: true,         // toggled by admin; prevents/allows chording
+    mutations: [],                 // active mutation keys for the current public game
     myScore:        0,             // score for the current game
     myLifetimeScore: 0,            // cumulative score across all games
     myRevealScore:  0,             // cells+milestone pts only (excludes end-game flag bonus)
@@ -212,6 +213,8 @@ const revealedBy        = new Map();
 const revealedByRgb     = new Map();
 // idx → username of the player who revealed that cell
 const revealedByUsername = new Map();
+// idx → player_id of the player who revealed that cell (for fog-of-war)
+const revealedByPid = new Map();
 // username → hex color (latest seen)
 const usernameToColor   = new Map();
 // Computed cluster labels: [{cx, cy, username, color, size}, ...]
@@ -541,10 +544,16 @@ function drawCell(cx, cy, cellPx, now) {
         ctx.fillText('🚩', cx2, cy2);
     } else if (isRevealed) {
         const count = state.revealed.get(idx);
-        if (count > 0) {
-            ctx.fillStyle = C.numbers[count] ?? C.numbers[8];
+        const visibleCount = (state.mutations.includes('fog_of_war') && revealedByPid.get(idx) !== state.myPlayerId)
+            ? 0 : count;
+        if (visibleCount > 0) {
+            const isForeignTerritory = state.mutations.includes('battle_royale') && revealedByPid.get(idx) !== state.myPlayerId;
+            const savedAlpha = ctx.globalAlpha;
+            if (isForeignTerritory) ctx.globalAlpha = savedAlpha * 0.2;
+            ctx.fillStyle = C.numbers[visibleCount] ?? C.numbers[8];
             ctx.font      = `bold ${Math.round(cellPx * 0.62)}px monospace`;
-            ctx.fillText(count, cx2, cy2);
+            ctx.fillText(visibleCount, cx2, cy2);
+            if (isForeignTerritory) ctx.globalAlpha = savedAlpha;
         }
     }
 
@@ -778,6 +787,30 @@ async function apiReveal(x, y) {
     const idx = y * state.width + x;
     if (state.revealed.has(idx) || state.flagged.has(idx)) return;
 
+    if (state.mutations.includes('battle_royale')) {
+        const myTiles = new Set();
+        for (const [i, pid] of revealedByPid) {
+            if (pid === state.myPlayerId) myTiles.add(i);
+        }
+        if (myTiles.size > 0) {
+            let adjacent = false;
+            outer:
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && nx < state.width && ny >= 0 && ny < state.height) {
+                        if (myTiles.has(ny * state.width + nx)) { adjacent = true; break outer; }
+                    }
+                }
+            }
+            if (!adjacent) {
+                showToast('⚔️ You can only reveal cells adjacent to your territory');
+                return;
+            }
+        }
+    }
+
     const data = await apiPost(`${API_PREFIX}/reveal/${x}/${y}`);
     if (!data.ok) {
         // Mine hit (reason: 'mine') or server-enforced timeout rejection
@@ -808,6 +841,36 @@ async function apiFlag(x, y) {
     if (!state.myPlayerId) return;
     if (state.status === 'won') return;
     if (isTimedOut()) return;
+
+    if (state.mutations.includes('no_flagging')) {
+        showToast('🚫 Flagging is disabled this game');
+        return;
+    }
+
+    if (state.mutations.includes('battle_royale')) {
+        const myTiles = new Set();
+        for (const [i, pid] of revealedByPid) {
+            if (pid === state.myPlayerId) myTiles.add(i);
+        }
+        if (myTiles.size > 0) {
+            const targetIdx = y * state.width + x;
+            let adjacent = false;
+            outer:
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && nx < state.width && ny >= 0 && ny < state.height) {
+                        if (myTiles.has(ny * state.width + nx)) { adjacent = true; break outer; }
+                    }
+                }
+            }
+            if (!adjacent) {
+                showToast('⚔️ You can only flag cells adjacent to your territory');
+                return;
+            }
+        }
+    }
 
     const idx = y * state.width + x;
 
@@ -841,7 +904,8 @@ async function apiFlag(x, y) {
             render();
             updateHUD();
         }
-        if (data.reason === 'rate_limited') showToast('⚠️ Flagging too fast — slow down!!');
+        if (data.reason === 'out_of_territory') showToast('⚔️ You can only flag cells adjacent to your territory');
+        else if (data.reason === 'rate_limited') showToast('⚠️ Flagging too fast — slow down!!');
         else if (data.reason === 'flag_limit') showToast('🚩 Flag limit reached (max 60)');
         return;
     }
@@ -884,6 +948,11 @@ async function apiChord(x, y) {
 
     if (!state.chordingEnabled) {
         showToast('⚠️ Chording is currently disabled');
+        return;
+    }
+
+    if (state.mutations.includes('purists_wet_dream')) {
+        showToast('🧹 Chording is disabled (Purist mode)');
         return;
     }
 
@@ -982,6 +1051,7 @@ function clearLocalState() {
     revealedBy.clear();
     revealedByRgb.clear();
     revealedByUsername.clear();
+    revealedByPid.clear();
     usernameToColor.clear();
     heatmapLabels = [];
     state.myTimeoutUntil = null;
@@ -1009,7 +1079,9 @@ async function loadState() {
     state.myPlayerId    = data.player_id ?? null;
     state.isAdmin       = data.is_admin   ?? false;
     state.chordingEnabled     = data.chording_enabled      ?? true;
+    state.mutations           = data.mutations              ?? [];
     state.privateRoomsEnabled = data.private_rooms_enabled ?? true;
+    updateMutationBadges();
     document.getElementById('btn-create-room')?.classList.toggle('hidden', !state.privateRoomsEnabled);
     state.myScore         = data.player?.score           ?? 0;
     state.myLifetimeScore = data.player?.lifetime_score  ?? 0;
@@ -1022,6 +1094,7 @@ async function loadState() {
     const revealers = data.revealers ?? {};
     for (const [idx, count, playerId] of data.revealed ?? []) {
         state.revealed.set(idx, count);
+        revealedByPid.set(idx, playerId ?? 0);
         if (playerId && revealers[playerId]) {
             const { color, username } = revealers[playerId];
             revealedBy.set(idx, color);
@@ -1061,6 +1134,7 @@ async function loadState() {
         // Not registered — show onboarding unless they chose to spectate.
         if (state.isSpectating) {
             updateHUD();
+            maybShowMutationsModal();
             return; // stay in spectator mode, don't flash onboarding again
         }
         const saved = loadPlayerLocal();
@@ -1076,6 +1150,7 @@ async function loadState() {
                 savePlayerLocal(rejoinData.username, rejoinData.color, saved.password);
                 updatePlayerHUD();
                 updateHUD();
+                maybShowMutationsModal();
                 return;
             }
         }
@@ -1090,6 +1165,7 @@ async function loadState() {
     updateHUD();
     updatePlayerHUD();
     startCursorPoll();
+    maybShowMutationsModal();
 
     // If they previously clicked "Just spectate", clear that flag now that
     // they're a proper registered player.
@@ -1107,6 +1183,7 @@ function setupEcho() {
             for (const [idx, count] of e.cells) {
                 state.revealed.set(idx, count);
                 state.flagged.delete(idx);
+                revealedByPid.set(idx, e.playerId ?? 0);
                 if (e.color) {
                     revealedBy.set(idx, e.color);
                     if (rgb) revealedByRgb.set(idx, rgb);
@@ -1226,6 +1303,9 @@ function setupEcho() {
             state.width     = e.width     ?? state.width;
             state.height    = e.height    ?? state.height;
             state.mineCount = e.mineCount ?? state.mineCount;
+            state.mutations = e.mutations  ?? [];
+            updateMutationBadges();
+            maybShowMutationsModal();
             zoom  = Math.max(getMinZoom(), zoom);
             pan.x = (canvas.width  - state.width  * CELL * zoom) * 0.5;
             pan.y = (canvas.height - state.height * CELL * zoom) * 0.5;
@@ -1523,6 +1603,74 @@ function isLightColor(hex) {
     return (r * 0.299 + g * 0.587 + b * 0.114) > 170;
 }
 
+const MUTATION_BADGE_META = {
+    hardcore:          { icon: '☠️', label: 'Hardcore',      cls: 'text-orange-300 border-orange-700/60 bg-orange-950/70' },
+    high_stakes:       { icon: '💸', label: 'High Stakes',   cls: 'text-red-300 border-red-700/60 bg-red-950/70' },
+    no_flagging:       { icon: '🚫', label: 'No Flags',      cls: 'text-yellow-300 border-yellow-700/60 bg-yellow-950/70' },
+    purists_wet_dream: { icon: '🧹', label: 'Purist',        cls: 'text-blue-300 border-blue-700/60 bg-blue-950/70' },
+    fog_of_war:        { icon: '🌫️', label: 'Fog of War',    cls: 'text-slate-300 border-slate-600 bg-slate-800' },
+    battle_royale:     { icon: '⚔️', label: 'Territory Control', cls: 'text-green-300 border-green-700/60 bg-green-950/70' },
+};
+
+function updateMutationBadges() {
+    const btn = document.getElementById('hud-mutations');
+    if (!btn) return;
+    const count = (state.mutations ?? []).length;
+    if (count === 0) {
+        btn.classList.add('hidden');
+        btn.classList.remove('flex');
+        return;
+    }
+    btn.textContent = `⚡ ${count} mutation${count === 1 ? '' : 's'} active`;
+    btn.classList.remove('hidden');
+    btn.classList.add('flex');
+}
+
+function showMutationsModal(seenKey) {
+    const el = document.getElementById('mutations-modal');
+    if (!el) return;
+    if (seenKey) el.dataset.seenKey = seenKey;
+    const list = document.getElementById('mutations-modal-list');
+    list.innerHTML = '';
+    const defs = window.MUTATION_DEFS ?? {};
+    for (const key of state.mutations) {
+        const def = defs[key];
+        if (!def) continue;
+        const div = document.createElement('div');
+        div.className = 'flex items-start gap-3';
+        const iconEl = document.createElement('span');
+        iconEl.className = 'text-2xl shrink-0 mt-0.5';
+        iconEl.textContent = def.icon;
+        const textEl = document.createElement('div');
+        const nameEl = document.createElement('p');
+        nameEl.className = 'font-semibold text-white text-sm';
+        nameEl.textContent = def.name;
+        const descEl = document.createElement('p');
+        descEl.className = 'text-slate-400 text-xs mt-0.5';
+        descEl.textContent = def.desc;
+        textEl.appendChild(nameEl);
+        textEl.appendChild(descEl);
+        div.appendChild(iconEl);
+        div.appendChild(textEl);
+        list.appendChild(div);
+    }
+    el.classList.remove('hidden');
+}
+
+function hideMutationsModal() {
+    const el = document.getElementById('mutations-modal');
+    if (!el) return;
+    if (el.dataset.seenKey) sessionStorage.setItem(el.dataset.seenKey, '1');
+    el.classList.add('hidden');
+}
+
+function maybShowMutationsModal() {
+    if (!state.mutations || state.mutations.length === 0) return;
+    const seenKey = 'mutations_seen:' + JSON.stringify([...state.mutations].sort());
+    if (sessionStorage.getItem(seenKey)) return;
+    showMutationsModal(seenKey);
+}
+
 function updatePlayerHUD() {
     const btn = document.getElementById('player-avatar-btn');
     if (!btn) return;
@@ -1564,8 +1712,19 @@ function flagCountRange(n) {
 }
 
 function refreshScorePanel() {
+    const highStakes  = state.mutations?.includes('high_stakes');
+    const penaltyPer  = highStakes ? 30 : 3;
     const mineHitTotal = Math.max(0, state.myRevealScore - state.myScore);
-    const mineHits     = Math.round(mineHitTotal / 3);
+    const mineHits     = Math.round(mineHitTotal / penaltyPer);
+
+    const penaltyEl = document.getElementById('sp-mine-penalty');
+    if (penaltyEl) {
+        penaltyEl.textContent = highStakes
+            ? '−30 pts per mine hit (High Stakes)'
+            : '−3 pts per mine hit';
+        penaltyEl.classList.toggle('text-red-400', highStakes);
+        penaltyEl.classList.toggle('text-slate-500', !highStakes);
+    }
 
     let myFlagCount = 0;
     for (const [idx, flag] of state.flagged) {
@@ -1745,6 +1904,7 @@ async function joinPlayer(username, color) {
     updateHUD();
     updatePlayerHUD();
     startCursorPoll();
+    maybShowMutationsModal();
 }
 
 async function rejoinPlayer(username, password) {
@@ -1771,6 +1931,7 @@ async function rejoinPlayer(username, password) {
     updateHUD();
     updatePlayerHUD();
     startCursorPoll();
+    maybShowMutationsModal();
 }
 
 // ─── Onboarding event listeners ───────────────────────────────────────────────
@@ -2755,6 +2916,8 @@ setupEcho();
 setupOnboarding();
 setupColorModal();
 setupPlayersModal();
+document.getElementById('btn-mutations-modal-close')?.addEventListener('click', hideMutationsModal);
+document.getElementById('hud-mutations')?.addEventListener('click', () => showMutationsModal(null));
 setupHeatmap();
 setupHelp();
 setupMobile();

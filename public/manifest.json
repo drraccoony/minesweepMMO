@@ -4,7 +4,7 @@
     "description": "A large multiplayer online Minesweeper. Join others and sweep the board together!",
     "start_url": "/",
     "display": "standalone",
-    "orientation": "landscape",
+    "orientation": "portrait",
     "theme_color": "#0f172a",
     "background_color": "#0f172a",
     "icons": [
