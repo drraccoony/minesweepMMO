@@ -2511,12 +2511,36 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 canvas.addEventListener('mouseleave', () => {
+    // The canvas fills the whole viewport, so this fires when the cursor exits
+    // the browser window. We'll never see the matching mouseup in that case, so
+    // fully reset drag/button state here too — otherwise the next mousemove
+    // (once the cursor re-enters) resumes panning from a stale drag origin,
+    // producing a big jump, or leaves isDragging stuck true and silently eats
+    // the next click (reveal/flag are gated on !isDragging).
+    if (isDragging) scheduleSaveViewport();
     hoverIdx     = null;
     leftDown     = false;
     rightDown    = false;
     pendingChord = false;
+    isDragging   = false;
+    dragStart    = null;
+    panStart     = null;
     render();
     hideFlagTooltip();
+});
+
+// Extra safety net: if the browser window loses focus mid-drag (e.g. the user
+// alt-tabs away, or the button is released over an OS-level element outside
+// the page), no DOM mouse event fires at all. Reset on blur so state can't
+// get stuck.
+window.addEventListener('blur', () => {
+    if (isDragging) scheduleSaveViewport();
+    leftDown     = false;
+    rightDown    = false;
+    pendingChord = false;
+    isDragging   = false;
+    dragStart    = null;
+    panStart     = null;
 });
 
 function showFlagTooltip(username, color, isDetonated, placedAt) {

@@ -64,4 +64,26 @@ class Player extends Model
         $this->user_agent      = substr((string) $request->userAgent(), 0, 512);
         $this->save();
     }
+
+    /**
+     * Award +1 score per valid flag to each player at public-game end.
+     * Shared by both the HTTP game controller and the bot player command.
+     */
+    public static function applyWinFlagBonuses(array $flagged, array $mineSet): array
+    {
+        $validFlagsByPlayer = [];
+        foreach ($flagged as $flag) {
+            [$flagIdx, $flagPlayerId] = $flag;
+            if (isset($mineSet[$flagIdx])) {
+                $validFlagsByPlayer[$flagPlayerId] = ($validFlagsByPlayer[$flagPlayerId] ?? 0) + 1;
+            }
+        }
+        static::query()->update(['win_flag_bonus' => 0]);
+        foreach ($validFlagsByPlayer as $fpId => $count) {
+            static::where('id', $fpId)->increment('score', $count);
+            static::where('id', $fpId)->increment('lifetime_score', $count);
+            static::where('id', $fpId)->update(['win_flag_bonus' => $count]);
+        }
+        return $validFlagsByPlayer;
+    }
 }

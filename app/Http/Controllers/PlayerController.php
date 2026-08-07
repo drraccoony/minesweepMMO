@@ -42,8 +42,6 @@ class PlayerController extends Controller
             ->get();
 
         $gamesPlayed = $player->games_played;
-        $gamesWon    = $player->games_won;
-        $gamesLost   = max(0, $gamesPlayed - $gamesWon);
         $minesHit    = $player->mines_hit;
         $bestScore   = $player->best_score;
         $avgCells    = $gamesPlayed > 0
@@ -52,7 +50,7 @@ class PlayerController extends Controller
 
         return view('player.profile', compact(
             'player', 'boardScores',
-            'gamesPlayed', 'gamesWon', 'gamesLost',
+            'gamesPlayed',
             'minesHit', 'bestScore', 'avgCells'
         ));
     }

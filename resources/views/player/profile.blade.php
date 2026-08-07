@@ -61,14 +61,8 @@
     {{-- Career stats --}}
     <div class="grid grid-cols-2 gap-3 mb-4">
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow">
-            <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Win / Loss Record</p>
-            <div class="flex items-baseline gap-2">
-                <span class="text-2xl font-bold font-mono text-emerald-400">{{ number_format($gamesWon) }}</span>
-                <span class="text-slate-500">W</span>
-                <span class="text-2xl font-bold font-mono text-red-400">{{ number_format($gamesLost) }}</span>
-                <span class="text-slate-500">L</span>
-            </div>
-            <p class="text-xs text-slate-500 mt-1">{{ number_format($gamesPlayed) }} games played</p>
+            <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Games Played</p>
+            <p class="text-2xl font-bold font-mono text-slate-200">{{ number_format($gamesPlayed) }}</p>
         </div>
         <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 shadow">
             <p class="text-xs text-slate-400 uppercase tracking-wide mb-2">Best Single-Game Score</p>

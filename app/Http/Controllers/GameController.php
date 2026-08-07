@@ -295,7 +295,7 @@ class GameController extends Controller
                 $player->decrement('lifetime_score', $minePenalty);
                 $player->increment('mines_hit');
                 if ($finalStatus === 'won') {
-                    $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+                    Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
                 }
                 $player->refresh();
                 $mineHitScore = $player->score;
@@ -340,7 +340,7 @@ class GameController extends Controller
 
         // On public-game win, award +1 per valid flag to each player who placed one
         if (!$room && $txResult['finalStatus'] === 'won') {
-            $validFlagsByPlayer = $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+            $validFlagsByPlayer = Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
             if (isset($validFlagsByPlayer[$playerId])) {
                 $player->refresh();
                 $newScore = $player->score;
@@ -498,7 +498,7 @@ class GameController extends Controller
 
         // On public-game win triggered by this flag, award bonuses to all players
         if (!$room && $result['ok'] && ($result['status'] ?? null) === 'won') {
-            $validFlagsByPlayer = $this->applyWinFlagBonuses($txResult['wonFlagged'], $txResult['wonMineSet']);
+            $validFlagsByPlayer = Player::applyWinFlagBonuses($txResult['wonFlagged'], $txResult['wonMineSet']);
             $player->refresh();
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
             $result['newScore']  = $player->score;
@@ -681,7 +681,7 @@ class GameController extends Controller
                 $player->decrement('lifetime_score', $minePenalty);
                 $player->increment('mines_hit');
                 if ($finalStatus === 'won') {
-                    $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+                    Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
                 }
                 $player->refresh();
                 $mineHitScore = $player->score;
@@ -724,7 +724,7 @@ class GameController extends Controller
 
         // On public-game win, award +1 per valid flag to each player who placed one
         if (!$room && $txResult['finalStatus'] === 'won') {
-            $validFlagsByPlayer = $this->applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
+            $validFlagsByPlayer = Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
             if (isset($validFlagsByPlayer[$playerId])) {
                 $player->refresh();
                 $newScore = $player->score;
@@ -1001,26 +1001,4 @@ class GameController extends Controller
             : "minesweeper:timeout:main:{$playerId}";
     }
 
-    /**
-     * Award +1 score per valid flag to each player at game end.
-     * Sets win_flag_bonus for every player (0 if none).
-     * Returns the per-player bonus map so callers can read the triggering player's amount.
-     */
-    private function applyWinFlagBonuses(array $flagged, array $mineSet): array
-    {
-        $validFlagsByPlayer = [];
-        foreach ($flagged as $flag) {
-            [$flagIdx, $flagPlayerId] = $flag;
-            if (isset($mineSet[$flagIdx])) {
-                $validFlagsByPlayer[$flagPlayerId] = ($validFlagsByPlayer[$flagPlayerId] ?? 0) + 1;
-            }
-        }
-        Player::query()->update(['win_flag_bonus' => 0]);
-        foreach ($validFlagsByPlayer as $fpId => $count) {
-            Player::where('id', $fpId)->increment('score', $count);
-            Player::where('id', $fpId)->increment('lifetime_score', $count);
-            Player::where('id', $fpId)->update(['win_flag_bonus' => $count]);
-        }
-        return $validFlagsByPlayer;
-    }
 }

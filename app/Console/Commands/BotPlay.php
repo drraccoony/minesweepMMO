@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Events\CellFlagged;
 use App\Events\CellsRevealed;
 use App\Events\PlayerTimeout;
+use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
 use Illuminate\Console\Command;
@@ -322,8 +323,10 @@ class BotPlay extends Command
     private function doReveal(Player $player, GameBoard $board, int $x, int $y, ?string $room): void
     {
         $channel = $this->boardChannel($room);
+        $newScore = null;
+        $bonusPoints = 0;
 
-        DB::transaction(function () use ($player, $board, $x, $y, $channel) {
+        DB::transaction(function () use ($player, $board, $x, $y, $room, $channel, &$newScore, &$bonusPoints) {
             $fresh = GameBoard::lockForUpdate()->find($board->id);
 
             if ($fresh->status === 'new') {
@@ -332,10 +335,41 @@ class BotPlay extends Command
             }
 
             $newCells = $fresh->floodReveal($x, $y, $player->id);
-            if ($fresh->isWon()) $fresh->status = 'won';
+            $won = $fresh->isWon();
+            if ($won) $fresh->status = 'won';
             $fresh->save();
 
             if (empty($newCells)) return;
+
+            // ── Award score, exactly as a human player's reveal would ──────────
+            $cellCount = count($newCells);
+            if ($room) {
+                $bs = BoardScore::firstOrCreate(['board_id' => $fresh->id, 'player_id' => $player->id], ['score' => 0, 'cells_cleared' => 0]);
+                $oldCleared  = $bs->cells_cleared;
+                $milestones  = intdiv($oldCleared + $cellCount, 5) - intdiv($oldCleared, 5);
+                $bonusPoints = $milestones * 3;
+                $bs->increment('cells_cleared', $cellCount);
+                $bs->increment('score', $cellCount + $bonusPoints);
+                $newScore = $bs->fresh()->score;
+            } else {
+                $oldCleared  = $player->cells_cleared;
+                $milestones  = intdiv($oldCleared + $cellCount, 5) - intdiv($oldCleared, 5);
+                $bonusPoints = $milestones * 3;
+                $totalPoints = $cellCount + $bonusPoints;
+                $player->increment('cells_cleared', $cellCount);
+                $player->increment('score', $totalPoints);
+                $player->increment('lifetime_score', $totalPoints);
+                $player->refresh();
+                $newScore = $player->score;
+
+                if ($won) {
+                    $validFlagsByPlayer = Player::applyWinFlagBonuses($fresh->flagged ?? [], array_flip($fresh->mines ?? []));
+                    if (isset($validFlagsByPlayer[$player->id])) {
+                        $player->refresh();
+                        $newScore = $player->score;
+                    }
+                }
+            }
 
             $chunks = array_chunk($newCells, 500);
             $last   = count($chunks) - 1;
@@ -347,18 +381,23 @@ class BotPlay extends Command
                     $player->color,
                     $player->username,
                     $x, $y,
-                    null,
+                    $i === $last ? $newScore : null,
                     $channel
                 ));
             }
         });
+
+        if ($newScore !== null) {
+            $bonus = $bonusPoints > 0 ? " (+{$bonusPoints} bonus)" : '';
+            $this->line("    <info>score: {$newScore}{$bonus}</info>");
+        }
     }
 
     private function doFlag(Player $player, GameBoard $board, array $cell, ?string $room): void
     {
         $channel = $this->boardChannel($room);
 
-        DB::transaction(function () use ($player, $board, $cell, $channel) {
+        DB::transaction(function () use ($player, $board, $cell, $room, $channel) {
             $fresh   = GameBoard::lockForUpdate()->find($board->id);
             $flagSet = $fresh->flaggedIdxSet();
 
@@ -367,6 +406,8 @@ class BotPlay extends Command
             $fresh->flagged = array_merge($fresh->flagged ?? [], [
                 [$cell['idx'], $player->id, time(), false],
             ]);
+            $won = $fresh->isWon();
+            if ($won) $fresh->status = 'won';
             $fresh->save();
 
             broadcast(new CellFlagged(
@@ -375,6 +416,11 @@ class BotPlay extends Command
                 false, time(), $fresh->status,
                 $channel
             ));
+
+            // Flagging the winning mine awards the same end-of-game bonus a player gets.
+            if ($won && !$room) {
+                Player::applyWinFlagBonuses($fresh->flagged, array_flip($fresh->mines ?? []));
+            }
         });
     }
 
@@ -384,14 +430,31 @@ class BotPlay extends Command
         $cooldown = config('game.mine_cooldown', 180);
         $until    = time() + $cooldown;
 
-        DB::transaction(function () use ($player, $board, $cell, $channel, $until) {
+        DB::transaction(function () use ($player, $board, $cell, $room, $channel, $until) {
             $fresh = GameBoard::lockForUpdate()->find($board->id);
 
             $fresh->flagged = array_merge($fresh->flagged ?? [], [
                 [$cell['idx'], $player->id, time(), true],
             ]);
-            if ($fresh->isWon()) $fresh->status = 'won';
+            $won = $fresh->isWon();
+            if ($won) $fresh->status = 'won';
             $fresh->save();
+
+            // Same mine penalty a human player pays (scaled up under the High Stakes mutation).
+            $minePenalty = in_array('high_stakes', $fresh->mutations ?? []) ? 30 : 3;
+
+            if ($room) {
+                $bs = BoardScore::firstOrCreate(['board_id' => $fresh->id, 'player_id' => $player->id], ['score' => 0, 'cells_cleared' => 0]);
+                $bs->decrement('score', $minePenalty);
+            } else {
+                $player->decrement('score', $minePenalty);
+                $player->decrement('lifetime_score', $minePenalty);
+                $player->increment('mines_hit');
+                if ($won) {
+                    Player::applyWinFlagBonuses($fresh->flagged, array_flip($fresh->mines ?? []));
+                }
+                $player->refresh();
+            }
 
             broadcast(new CellFlagged(
                 $cell['idx'], true,
