@@ -409,6 +409,16 @@
                     </div>
                 </div>
             </label>
+            <label id="setting-cursors-label" class="flex items-center justify-between cursor-pointer select-none py-0.5">
+                <span class="text-sm text-slate-300">Player Cursors</span>
+                {{-- Toggle switch --}}
+                <div id="setting-cursors-track"
+                     class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-emerald-600">
+                    <div id="setting-cursors-thumb"
+                         class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 translate-x-5">
+                    </div>
+                </div>
+            </label>
         </div>
         <div class="flex gap-2  mb-2">
             <button id="btn-change-color"

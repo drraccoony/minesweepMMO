@@ -96,6 +96,9 @@ function recordCursor(playerId, cx, cy, color, username, isDeveloper = false) {
 
 let cursorPollTimer = null;
 
+// Periodic reconciliation poll — near-real-time movement now arrives via the
+// `.cursor.moved` broadcast (see setupEcho), so this just keeps last_active_at
+// fresh and catches anything a dropped WebSocket message missed.
 function startCursorPoll() {
     if (cursorPollTimer) return;
     const intervalMs = (window.GAME_CURSOR_INTERVAL ?? 3) * 1000;
@@ -107,6 +110,23 @@ function startCursorPoll() {
             recordCursor(c.playerId, c.x, c.y, c.color, c.username, c.isDeveloper);
         }
     }, intervalMs);
+}
+
+let cursorSendTimer   = null;
+let lastCursorSentCell = null;
+const CURSOR_SEND_THROTTLE_MS = 120;
+
+/** Push this player's cursor cell to the server (throttled) so `.cursor.moved` broadcasts near-instantly. */
+function reportCursorMove(x, y) {
+    if (!state.myPlayerId) return;
+    if (lastCursorSentCell && lastCursorSentCell.x === x && lastCursorSentCell.y === y) return;
+    if (cursorSendTimer) return; // a send is already pending; it'll pick up the latest lastCursorCell
+    cursorSendTimer = setTimeout(async () => {
+        cursorSendTimer = null;
+        if (!lastCursorCell) return;
+        lastCursorSentCell = { ...lastCursorCell };
+        await apiPost(`${API_PREFIX}/cursor`, { x: lastCursorSentCell.x, y: lastCursorSentCell.y });
+    }, CURSOR_SEND_THROTTLE_MS);
 }
 
 // ─── Canvas / viewport ───────────────────────────────────────────────────────
@@ -182,7 +202,11 @@ function cellInBounds(x, y) {
 const ZOOM_MAX = window.GAME_ZOOM_MAX ?? 10;
 const ZOOM_MIN_FLOOR = window.GAME_ZOOM_MIN ?? 0.04;
 const CURSOR_EXPIRY_MS  = (window.GAME_CURSOR_INTERVAL ?? 3) * 3 * 1000;
-const CURSOR_ANIM_MS    = (window.GAME_CURSOR_INTERVAL ?? 3) * 900;  // 90 % of the poll interval
+// Glide duration for the ghost cursor: matches the movement broadcast cadence
+// (CURSOR_SEND_THROTTLE_MS) plus a little slack for network jitter, so the
+// glide finishes right around when the next real position lands instead of
+// perpetually lagging behind it.
+const CURSOR_ANIM_MS    = CURSOR_SEND_THROTTLE_MS + 60;
 
 const REVEAL_ANIM_MS    = 160;   // duration of a single cell's pop-in
 const REVEAL_STAGGER_MS = 18;    // extra delay per Manhattan-distance unit from origin
@@ -352,6 +376,7 @@ function render() {
 }
 
 function drawCursors(cellPx, now) {
+    if (!cursorsVisible) return;
     for (const [, c] of state.cursors) {
         if (now - c.lastSeen > CURSOR_EXPIRY_MS) continue;
 
@@ -1288,6 +1313,11 @@ function setupEcho() {
         .listen('.player.joined', (e) => {
             pushFeed('👋', `${e.username} joined`, e.color);
         })
+        .listen('.cursor.moved', (e) => {
+            if (e.playerId === state.myPlayerId) return;
+            recordCursor(e.playerId, e.x, e.y, e.color, e.username, e.isDeveloper);
+            render();
+        })
         .listen('.player.color_changed', (e) => {
             // Update any cursor entry for this player
             const cursor = state.cursors.get(e.playerId);
@@ -1561,6 +1591,31 @@ function loadMinimapSetting() {
     const raw = localStorage.getItem(MINIMAP_KEY);
     // Default is visible (null = first visit)
     setMinimapVisible(raw === null || raw === '1');
+}
+
+// ─── Other-player-cursor visibility ──────────────────────────────────────────
+
+const CURSORS_KEY = 'minesweeper_cursors_visible';
+let cursorsVisible = true;
+
+function setCursorsVisible(visible) {
+    cursorsVisible = visible;
+
+    // Update toggle UI
+    const track = document.getElementById('setting-cursors-track');
+    const thumb = document.getElementById('setting-cursors-thumb');
+    if (track) track.style.backgroundColor = visible ? '' : '#475569';
+    if (track) track.classList.toggle('bg-emerald-600', visible);
+    if (thumb) thumb.classList.toggle('translate-x-5', visible);
+
+    localStorage.setItem(CURSORS_KEY, visible ? '1' : '0');
+    render();
+}
+
+function loadCursorsSetting() {
+    const raw = localStorage.getItem(CURSORS_KEY);
+    // Default is visible (null = first visit)
+    setCursorsVisible(raw === null || raw === '1');
 }
 
 
@@ -2056,6 +2111,11 @@ function setupOnboarding() {
         setMinimapVisible(visible);
     });
 
+    // Other-player-cursors toggle in settings
+    document.getElementById('setting-cursors-label').addEventListener('click', () => {
+        setCursorsVisible(!cursorsVisible);
+    });
+
     // Click outside profile panel closes it
     document.addEventListener('click', () => hideProfile());
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
@@ -2495,6 +2555,7 @@ canvas.addEventListener('mousemove', (e) => {
 
     // Track for cursor reporting
     lastCursorCell = { x, y };
+    reportCursorMove(x, y);
 
     // Cell hover highlight
     if (hoverIdx !== idx) { hoverIdx = idx; render(); }
@@ -2977,6 +3038,7 @@ setupMobile();
 setupScorePanel();
 setupCreateRoom();
 loadMinimapSetting();
+loadCursorsSetting();
 loadState();
 
 // Win summary dismiss on backdrop click

@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Events\CellFlagged;
 use App\Events\CellsRevealed;
-use App\Jobs\AutoUnflagCell;
+use App\Events\CursorMoved;
 use App\Events\GameReset;
 use App\Events\PlayerTimeout;
+use App\Jobs\AutoUnflagCell;
 use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -21,13 +23,14 @@ class GameController extends Controller
     public function index(Request $request)
     {
         $room = $request->route('room');
+
         return view('game', [
-            'zoomMin'        => config('game.zoom_min'),
-            'zoomMax'        => config('game.zoom_max'),
+            'zoomMin' => config('game.zoom_min'),
+            'zoomMax' => config('game.zoom_max'),
             'cursorInterval' => config('game.cursor_interval'),
-            'cursorTtl'      => config('game.cursor_ttl'),
-            'roomSlug'       => $room,
-            'boardChannel'   => $this->boardChannel($room),
+            'cursorTtl' => config('game.cursor_ttl'),
+            'roomSlug' => $room,
+            'boardChannel' => $this->boardChannel($room),
         ]);
     }
 
@@ -36,23 +39,23 @@ class GameController extends Controller
      */
     public function createRoom(Request $request): JsonResponse
     {
-        if (!(bool) Cache::get('minesweeper:private_rooms_enabled', true)) {
+        if (! (bool) Cache::get('minesweeper:private_rooms_enabled', true)) {
             return response()->json(['ok' => false, 'reason' => 'private_rooms_disabled'], 403);
         }
 
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
         }
 
         $data = $request->validate([
-            'width'    => ['required', 'integer', 'min:10', 'max:500'],
-            'height'   => ['required', 'integer', 'min:10', 'max:500'],
+            'width' => ['required', 'integer', 'min:10', 'max:500'],
+            'height' => ['required', 'integer', 'min:10', 'max:500'],
             'mine_pct' => ['required', 'numeric', 'min:1', 'max:90'],
         ]);
 
-        $width     = (int) $data['width'];
-        $height    = (int) $data['height'];
+        $width = (int) $data['width'];
+        $height = (int) $data['height'];
         $mineCount = (int) round($width * $height * $data['mine_pct'] / 100);
         $mineCount = max(1, $mineCount);
 
@@ -62,22 +65,22 @@ class GameController extends Controller
         } while (GameBoard::where('slug', $slug)->exists());
 
         $board = GameBoard::create([
-            'width'      => $width,
-            'height'     => $height,
+            'width' => $width,
+            'height' => $height,
             'mine_count' => $mineCount,
-            'mines'      => [],
-            'revealed'   => [],
-            'flagged'    => [],
-            'status'     => 'new',
+            'mines' => [],
+            'revealed' => [],
+            'flagged' => [],
+            'status' => 'new',
             'is_current' => false,
-            'slug'       => $slug,
-            'owner_id'   => $playerId,
+            'slug' => $slug,
+            'owner_id' => $playerId,
         ]);
 
         return response()->json([
-            'ok'   => true,
+            'ok' => true,
             'slug' => $slug,
-            'url'  => route('room.show', ['room' => $slug]),
+            'url' => route('room.show', ['room' => $slug]),
         ]);
     }
 
@@ -88,12 +91,12 @@ class GameController extends Controller
     public function state(Request $request): JsonResponse
     {
         $playerId = session('player_id');
-        $player   = $playerId ? Player::find($playerId) : null;
+        $player = $playerId ? Player::find($playerId) : null;
 
         $room = $request->route('room');
         if ($room) {
             $board = GameBoard::where('slug', $room)->first();
-            if (!$board) {
+            if (! $board) {
                 return response()->json(['error' => 'Room not found'], 404);
             }
         } else {
@@ -102,46 +105,49 @@ class GameController extends Controller
 
         $rawFlagged = $board->flagged ?? [];
         $flaggedForClient = [];
-        if (!empty($rawFlagged) && is_array($rawFlagged[0])) {
+        if (! empty($rawFlagged) && is_array($rawFlagged[0])) {
             $players = Player::whereIn('id', array_unique(array_column($rawFlagged, 1)))
                 ->get()->keyBy('id');
             $flaggedForClient = array_map(function ($p) use ($players) {
                 $player = $players[$p[1]] ?? null;
-                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool)($p[3] ?? false), $p[2] ?? null];
+
+                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool) ($p[3] ?? false), $p[2] ?? null];
             }, $rawFlagged);
         }
 
         // Build revealer lookup for heatmap: player_id => {color, username}
-        $rawRevealed  = $board->revealed ?? [];
-        $revealerIds  = array_filter(array_unique(array_column($rawRevealed, 2)), fn($id) => $id > 0);
-        $revealers    = [];
-        if (!empty($revealerIds)) {
+        $rawRevealed = $board->revealed ?? [];
+        $revealerIds = array_filter(array_unique(array_column($rawRevealed, 2)), fn ($id) => $id > 0);
+        $revealers = [];
+        if (! empty($revealerIds)) {
             foreach (Player::whereIn('id', $revealerIds)->get(['id', 'color', 'username']) as $p) {
                 $revealers[$p->id] = ['color' => $p->color, 'username' => $p->username];
             }
         }
 
         return response()->json([
-            'width'             => $board->width,
-            'height'            => $board->height,
-            'mine_count'        => $board->mine_count,
-            'status'            => $board->status,
-            'revealed'          => $rawRevealed,
-            'revealers'         => $revealers,
-            'flagged'           => $flaggedForClient,
-            'player_id'         => $player?->id,
-            'player'            => $player ? (function () use ($player, $room, $board) {
+            'width' => $board->width,
+            'height' => $board->height,
+            'mine_count' => $board->mine_count,
+            'status' => $board->status,
+            'revealed' => $rawRevealed,
+            'revealers' => $revealers,
+            'flagged' => $flaggedForClient,
+            'player_id' => $player?->id,
+            'player' => $player ? (function () use ($player, $room, $board) {
                 if ($room) {
                     $bs = BoardScore::where(['board_id' => $board->id, 'player_id' => $player->id])->first();
+
                     return ['username' => $player->username, 'color' => $player->color, 'score' => $bs?->score ?? 0, 'lifetime_score' => null, 'win_flag_bonus' => null];
                 }
+
                 return ['username' => $player->username, 'color' => $player->color, 'score' => $player->score, 'lifetime_score' => $player->lifetime_score, 'win_flag_bonus' => $player->win_flag_bonus];
             })() : null,
-            'timeout_until'     => $player ? Cache::get($this->timeoutKey($room, $player->id)) : null,
-            'is_admin'          => (bool) session('admin_authed', false),
-            'chording_enabled'       => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
-            'private_rooms_enabled'  => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
-            'mutations'              => $room ? [] : ($board->mutations ?? []),
+            'timeout_until' => $player ? Cache::get($this->timeoutKey($room, $player->id)) : null,
+            'is_admin' => (bool) session('admin_authed', false),
+            'chording_enabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+            'private_rooms_enabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
+            'mutations' => $room ? [] : ($board->mutations ?? []),
         ]);
     }
 
@@ -157,11 +163,11 @@ class GameController extends Controller
     public function reveal(Request $request, int $x, int $y): JsonResponse
     {
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
-        $room    = $request->attributes->get('room') ?? $request->route('room');
+        $room = $request->attributes->get('room') ?? $request->route('room');
         $channel = $this->boardChannel($room);
 
         // Reject timed-out players before touching the DB
@@ -171,7 +177,7 @@ class GameController extends Controller
         }
 
         $player = Player::find($playerId);
-        if (!$player) {
+        if (! $player) {
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
         $player->recordActivity($request);
@@ -198,25 +204,27 @@ class GameController extends Controller
             }
             $flagSet = $board->flaggedIdxSet();
             $mineSet = array_flip($board->mines ?? []);
-            $idx     = $y * $board->width + $x;
+            $idx = $y * $board->width + $x;
 
             if (array_key_exists($idx, $revMap) || array_key_exists($idx, $flagSet)) {
                 return ['result' => ['ok' => false, 'reason' => 'already_done']];
             }
 
             // Battle Royale: after first reveal, every reveal must be adjacent to own territory.
-            if (!$room && $board->hasMutation('battle_royale')) {
+            if (! $room && $board->hasMutation('battle_royale')) {
                 $playerCells = [];
                 foreach ($board->revealed ?? [] as $entry) {
                     if (($entry[2] ?? 0) === $player->id) {
                         $playerCells[$entry[0]] = true;
                     }
                 }
-                if (!empty($playerCells)) {
+                if (! empty($playerCells)) {
                     $adjacent = false;
-                    for ($dy = -1; $dy <= 1 && !$adjacent; $dy++) {
-                        for ($dx = -1; $dx <= 1 && !$adjacent; $dx++) {
-                            if ($dx === 0 && $dy === 0) continue;
+                    for ($dy = -1; $dy <= 1 && ! $adjacent; $dy++) {
+                        for ($dx = -1; $dx <= 1 && ! $adjacent; $dx++) {
+                            if ($dx === 0 && $dy === 0) {
+                                continue;
+                            }
                             $nx = $x + $dx;
                             $ny = $y + $dy;
                             if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
@@ -226,7 +234,7 @@ class GameController extends Controller
                             }
                         }
                     }
-                    if (!$adjacent) {
+                    if (! $adjacent) {
                         return ['result' => ['ok' => false, 'reason' => 'out_of_territory']];
                     }
                 }
@@ -236,18 +244,21 @@ class GameController extends Controller
             // then bail from the transaction (timeout is written to cache outside).
             if (array_key_exists($idx, $mineSet)) {
                 $board->flagged = array_merge($board->flagged ?? [], [[$idx, $player->id, time(), true]]);
-                if ($board->isWon()) $board->status = 'won';
+                if ($board->isWon()) {
+                    $board->status = 'won';
+                }
                 $board->save();
                 $txData = [
-                    'result'      => ['__mine_hit' => true, 'idx' => $idx],
+                    'result' => ['__mine_hit' => true, 'idx' => $idx],
                     'finalStatus' => $board->status,
-                    'boardId'     => $board->id,
-                    'mutations'   => $board->mutations ?? [],
+                    'boardId' => $board->id,
+                    'mutations' => $board->mutations ?? [],
                 ];
                 if ($board->status === 'won') {
                     $txData['flagged'] = $board->flagged;
                     $txData['mineSet'] = array_flip($board->mines ?? []);
                 }
+
                 return $txData;
             }
 
@@ -271,6 +282,7 @@ class GameController extends Controller
                 $txData['flagged'] = $board->flagged ?? [];
                 $txData['mineSet'] = array_flip($board->mines ?? []);
             }
+
             return $txData;
         });
 
@@ -279,9 +291,9 @@ class GameController extends Controller
 
         // Mine hit: write timeout to cache and broadcast outside the transaction
         if ($result['__mine_hit'] ?? false) {
-            $mutations    = $txResult['mutations'] ?? [];
-            $cooldown     = in_array('hardcore', $mutations) ? 1800 : config('game.mine_cooldown', 180);
-            $minePenalty  = in_array('high_stakes', $mutations) ? 30 : 3;
+            $mutations = $txResult['mutations'] ?? [];
+            $cooldown = in_array('hardcore', $mutations) ? 1800 : config('game.mine_cooldown', 180);
+            $minePenalty = in_array('high_stakes', $mutations) ? 30 : 3;
             $until = time() + $cooldown;
             $triggeredAt = time();
             Cache::put($this->timeoutKey($room, $playerId), $until, $cooldown);
@@ -302,11 +314,12 @@ class GameController extends Controller
             }
             broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel));
+
             return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus]);
         }
 
         // Return early for any other non-ok result (already_done, game_over, etc.)
-        if (!($result['ok'] ?? false)) {
+        if (! ($result['ok'] ?? false)) {
             return response()->json($result);
         }
 
@@ -339,7 +352,7 @@ class GameController extends Controller
         }
 
         // On public-game win, award +1 per valid flag to each player who placed one
-        if (!$room && $txResult['finalStatus'] === 'won') {
+        if (! $room && $txResult['finalStatus'] === 'won') {
             $validFlagsByPlayer = Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
             if (isset($validFlagsByPlayer[$playerId])) {
                 $player->refresh();
@@ -354,9 +367,10 @@ class GameController extends Controller
 
         $result['newScore'] = $newScore;
         $result['bonusPoints'] = $bonusPoints;
-        if (!$room && $txResult['finalStatus'] === 'won') {
+        if (! $room && $txResult['finalStatus'] === 'won') {
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
         }
+
         return response()->json($result);
     }
 
@@ -366,15 +380,15 @@ class GameController extends Controller
     public function flag(Request $request, int $x, int $y): JsonResponse
     {
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
-        $room    = $request->attributes->get('room') ?? $request->route('room');
+        $room = $request->attributes->get('room') ?? $request->route('room');
         $channel = $this->boardChannel($room);
 
         // No-flagging mutation (public game only): block all flag actions
-        if (!$room) {
+        if (! $room) {
             $board = GameBoard::current();
             if ($board->hasMutation('no_flagging')) {
                 return response()->json(['ok' => false, 'reason' => 'no_flagging']);
@@ -390,12 +404,13 @@ class GameController extends Controller
         $rateLimitKey = "minesweeper:flag-rate:{$playerId}";
         if (RateLimiter::tooManyAttempts($rateLimitKey, 60)) {
             $retryAfter = RateLimiter::availableIn($rateLimitKey);
+
             return response()->json(['ok' => false, 'reason' => 'rate_limited', 'retry_after' => $retryAfter]);
         }
         RateLimiter::hit($rateLimitKey, 30);
 
         $player = Player::find($playerId);
-        if (!$player) {
+        if (! $player) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
         $player->recordActivity($request);
@@ -418,18 +433,20 @@ class GameController extends Controller
             }
 
             // Battle Royale: can only flag cells adjacent to own territory
-            if (!$room && $board->hasMutation('battle_royale')) {
+            if (! $room && $board->hasMutation('battle_royale')) {
                 $playerCells = [];
                 foreach ($board->revealed ?? [] as $entry) {
                     if (($entry[2] ?? 0) === $playerId) {
                         $playerCells[$entry[0]] = true;
                     }
                 }
-                if (!empty($playerCells)) {
+                if (! empty($playerCells)) {
                     $adjacent = false;
-                    for ($dy = -1; $dy <= 1 && !$adjacent; $dy++) {
-                        for ($dx = -1; $dx <= 1 && !$adjacent; $dx++) {
-                            if ($dx === 0 && $dy === 0) continue;
+                    for ($dy = -1; $dy <= 1 && ! $adjacent; $dy++) {
+                        for ($dx = -1; $dx <= 1 && ! $adjacent; $dx++) {
+                            if ($dx === 0 && $dy === 0) {
+                                continue;
+                            }
                             $nx = $x + $dx;
                             $ny = $y + $dy;
                             if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
@@ -439,7 +456,7 @@ class GameController extends Controller
                             }
                         }
                     }
-                    if (!$adjacent) {
+                    if (! $adjacent) {
                         return ['result' => ['ok' => false, 'reason' => 'out_of_territory'], 'event' => null];
                     }
                 }
@@ -447,9 +464,12 @@ class GameController extends Controller
 
             // Normalize to [[idx, player_id], ...], dropping any legacy plain-int entries
             $flaggedPairs = array_values(array_filter($board->flagged ?? [], 'is_array'));
-            $existingKey  = null;
+            $existingKey = null;
             foreach ($flaggedPairs as $k => [$fIdx]) {
-                if ($fIdx === $idx) { $existingKey = $k; break; }
+                if ($fIdx === $idx) {
+                    $existingKey = $k;
+                    break;
+                }
             }
 
             if ($existingKey !== null) {
@@ -458,7 +478,7 @@ class GameController extends Controller
                     return ['result' => ['ok' => false, 'reason' => 'not_owner'], 'event' => null];
                 }
                 // Detonated mine flags are permanent — nobody can remove them
-                if (!empty($flaggedPairs[$existingKey][3])) {
+                if (! empty($flaggedPairs[$existingKey][3])) {
                     return ['result' => ['ok' => false, 'reason' => 'detonated_mine'], 'event' => null];
                 }
                 array_splice($flaggedPairs, $existingKey, 1);
@@ -466,7 +486,7 @@ class GameController extends Controller
             } else {
                 // Cap: max active flags per player (GAME_FLAG_LIMIT in .env)
                 $flagLimit = config('game.flag_limit');
-                $playerFlagCount = count(array_filter($flaggedPairs, fn($e) => $e[1] === $playerId));
+                $playerFlagCount = count(array_filter($flaggedPairs, fn ($e) => $e[1] === $playerId));
                 if ($playerFlagCount >= $flagLimit) {
                     return ['result' => ['ok' => false, 'reason' => 'flag_limit'], 'event' => null];
                 }
@@ -476,32 +496,35 @@ class GameController extends Controller
             }
             $board->flagged = $flaggedPairs;
             $won = $isFlagged && $board->isWon();
-            if ($won) $board->status = 'won';
+            if ($won) {
+                $board->status = 'won';
+            }
             $board->save();
 
-            $color    = $isFlagged ? $player->color    : '';
-            $username = $isFlagged ? $player->username  : '';
+            $color = $isFlagged ? $player->color : '';
+            $username = $isFlagged ? $player->username : '';
             $txData = [
-                'result'  => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username, 'placedAt' => $isFlagged ? $placedAt : null, 'status' => $board->status],
-                'event'   => new CellFlagged($idx, $isFlagged, $playerId, $color, $username, false, $isFlagged ? $placedAt : null, $board->status, $channel),
+                'result' => ['ok' => true, 'idx' => $idx, 'flagged' => $isFlagged, 'color' => $color, 'username' => $username, 'placedAt' => $isFlagged ? $placedAt : null, 'status' => $board->status],
+                'event' => new CellFlagged($idx, $isFlagged, $playerId, $color, $username, false, $isFlagged ? $placedAt : null, $board->status, $channel),
                 'boardId' => $board->id,
             ];
             if ($won) {
                 $txData['wonFlagged'] = $board->flagged;
                 $txData['wonMineSet'] = array_flip($board->mines ?? []);
             }
+
             return $txData;
         });
 
         $result = $txResult['result'];
-        $event  = $txResult['event'];
+        $event = $txResult['event'];
 
         // On public-game win triggered by this flag, award bonuses to all players
-        if (!$room && $result['ok'] && ($result['status'] ?? null) === 'won') {
+        if (! $room && $result['ok'] && ($result['status'] ?? null) === 'won') {
             $validFlagsByPlayer = Player::applyWinFlagBonuses($txResult['wonFlagged'], $txResult['wonMineSet']);
             $player->refresh();
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
-            $result['newScore']  = $player->score;
+            $result['newScore'] = $player->score;
         }
 
         if ($result['ok'] && $event) {
@@ -527,19 +550,19 @@ class GameController extends Controller
     public function chord(Request $request, int $x, int $y): JsonResponse
     {
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
-        if (!Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true))) {
+        if (! Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true))) {
             return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
         }
 
-        $room    = $request->attributes->get('room') ?? $request->route('room');
+        $room = $request->attributes->get('room') ?? $request->route('room');
         $channel = $this->boardChannel($room);
 
         // Purist's Wet Dream mutation: chording always disabled regardless of global toggle
-        if (!$room) {
+        if (! $room) {
             $boardCheck = GameBoard::current();
             if ($boardCheck->hasMutation('purists_wet_dream')) {
                 return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
@@ -552,7 +575,7 @@ class GameController extends Controller
         }
 
         $player = Player::find($playerId);
-        if (!$player) {
+        if (! $player) {
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
         $player->recordActivity($request);
@@ -576,19 +599,21 @@ class GameController extends Controller
             }
 
             // Target must be a revealed, numbered (non-zero) cell
-            if (!isset($revMap[$idx]) || $revMap[$idx] === 0) {
+            if (! isset($revMap[$idx]) || $revMap[$idx] === 0) {
                 return ['result' => ['ok' => false, 'reason' => 'not_a_number']];
             }
 
             $cellCount = $revMap[$idx];
-            $flagSet   = $board->flaggedIdxSet();
-            $mineSet   = array_flip($board->mines ?? []);
+            $flagSet = $board->flaggedIdxSet();
+            $mineSet = array_flip($board->mines ?? []);
 
             // Collect the 8 neighbours
             $neighbours = [];
             for ($dy = -1; $dy <= 1; $dy++) {
                 for ($dx = -1; $dx <= 1; $dx++) {
-                    if ($dx === 0 && $dy === 0) continue;
+                    if ($dx === 0 && $dy === 0) {
+                        continue;
+                    }
                     $nx = $x + $dx;
                     $ny = $y + $dy;
                     if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
@@ -600,7 +625,9 @@ class GameController extends Controller
             // Adjacent flag count must exactly equal the cell number
             $adjFlagCount = 0;
             foreach ($neighbours as [$nx, $ny]) {
-                if (isset($flagSet[$ny * $board->width + $nx])) $adjFlagCount++;
+                if (isset($flagSet[$ny * $board->width + $nx])) {
+                    $adjFlagCount++;
+                }
             }
             if ($adjFlagCount !== $cellCount) {
                 return ['result' => ['ok' => false, 'reason' => 'flag_count_mismatch']];
@@ -610,28 +637,33 @@ class GameController extends Controller
             $allNewCells = [];
             foreach ($neighbours as [$nx, $ny]) {
                 $nIdx = $ny * $board->width + $nx;
-                if (isset($flagSet[$nIdx]) || isset($revMap[$nIdx])) continue;
+                if (isset($flagSet[$nIdx]) || isset($revMap[$nIdx])) {
+                    continue;
+                }
 
                 if (isset($mineSet[$nIdx])) {
                     $board->flagged = array_merge($board->flagged ?? [], [[$nIdx, $player->id, time(), true]]);
-                    if ($board->isWon()) $board->status = 'won';
+                    if ($board->isWon()) {
+                        $board->status = 'won';
+                    }
                     $board->save();
                     $txData = [
-                        'result'      => ['__mine_hit' => true, 'idx' => $nIdx],
+                        'result' => ['__mine_hit' => true, 'idx' => $nIdx],
                         'finalStatus' => $board->status,
-                        'boardId'     => $board->id,
-                        'mutations'   => $board->mutations ?? [],
+                        'boardId' => $board->id,
+                        'mutations' => $board->mutations ?? [],
                     ];
                     if ($board->status === 'won') {
                         $txData['flagged'] = $board->flagged;
                         $txData['mineSet'] = array_flip($board->mines ?? []);
                     }
+
                     return $txData;
                 }
 
                 $newCells = $board->floodReveal($nx, $ny, $player->id);
                 foreach ($newCells as [$ci, $cc]) {
-                    $revMap[$ci]      = $cc;   // keep local map current for subsequent iterations
+                    $revMap[$ci] = $cc;   // keep local map current for subsequent iterations
                     $allNewCells[$ci] = [$ci, $cc];
                 }
             }
@@ -659,15 +691,16 @@ class GameController extends Controller
                 $txData['flagged'] = $board->flagged ?? [];
                 $txData['mineSet'] = array_flip($board->mines ?? []);
             }
+
             return $txData;
         });
 
         $result = $txResult['result'];
 
         if ($result['__mine_hit'] ?? false) {
-            $mutations    = $txResult['mutations'] ?? [];
-            $cooldown     = in_array('hardcore', $mutations) ? 1800 : config('game.mine_cooldown', 180);
-            $minePenalty  = in_array('high_stakes', $mutations) ? 30 : 3;
+            $mutations = $txResult['mutations'] ?? [];
+            $cooldown = in_array('hardcore', $mutations) ? 1800 : config('game.mine_cooldown', 180);
+            $minePenalty = in_array('high_stakes', $mutations) ? 30 : 3;
             $until = time() + $cooldown;
             $triggeredAt = time();
             Cache::put($this->timeoutKey($room, $playerId), $until, $cooldown);
@@ -688,10 +721,11 @@ class GameController extends Controller
             }
             broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel));
+
             return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus]);
         }
 
-        if (!($result['ok'] ?? false)) {
+        if (! ($result['ok'] ?? false)) {
             return response()->json($result);
         }
 
@@ -723,7 +757,7 @@ class GameController extends Controller
         }
 
         // On public-game win, award +1 per valid flag to each player who placed one
-        if (!$room && $txResult['finalStatus'] === 'won') {
+        if (! $room && $txResult['finalStatus'] === 'won') {
             $validFlagsByPlayer = Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
             if (isset($validFlagsByPlayer[$playerId])) {
                 $player->refresh();
@@ -738,9 +772,10 @@ class GameController extends Controller
 
         $result['newScore'] = $newScore;
         $result['bonusPoints'] = $bonusPoints;
-        if (!$room && $txResult['finalStatus'] === 'won') {
+        if (! $room && $txResult['finalStatus'] === 'won') {
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
         }
+
         return response()->json($result);
     }
 
@@ -751,29 +786,41 @@ class GameController extends Controller
     public function cursor(Request $request): JsonResponse
     {
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
         $player = Player::find($playerId);
-        if (!$player) {
+        if (! $player) {
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
 
         // Resolve the board this player is currently viewing (null = public game)
-        $room    = $request->route('room');
+        $room = $request->route('room');
         $boardId = $room ? GameBoard::where('slug', $room)->value('id') : null;
 
         $x = $request->input('x');
         $y = $request->input('y');
 
-        $player->cursor_x        = is_numeric($x) && $x >= 0 ? (int) $x : null;
-        $player->cursor_y        = is_numeric($y) && $y >= 0 ? (int) $y : null;
+        $player->cursor_x = is_numeric($x) && $x >= 0 ? (int) $x : null;
+        $player->cursor_y = is_numeric($y) && $y >= 0 ? (int) $y : null;
         $player->current_board_id = $boardId;
-        //$player->last_active_at = now();
+        // $player->last_active_at = now();
         $player->save();
 
-        $ttl   = config('game.cursor_ttl', 60);
+        if ($player->cursor_x !== null && $player->cursor_y !== null) {
+            broadcast(new CursorMoved(
+                $player->id,
+                $player->username,
+                $player->color,
+                $player->cursor_x,
+                $player->cursor_y,
+                $player->is_developer,
+                $this->boardChannel($room),
+            ));
+        }
+
+        $ttl = config('game.cursor_ttl', 60);
         $query = Player::where('id', '!=', $playerId)
             ->whereNotNull('cursor_x')
             ->whereNotNull('cursor_y')
@@ -791,11 +838,11 @@ class GameController extends Controller
             ->select(['id', 'username', 'color', 'cursor_x', 'cursor_y', 'is_developer'])
             ->get()
             ->map(fn ($p) => [
-                'playerId'    => $p->id,
-                'x'           => $p->cursor_x,
-                'y'           => $p->cursor_y,
-                'color'       => $p->color,
-                'username'    => $p->username,
+                'playerId' => $p->id,
+                'x' => $p->cursor_x,
+                'y' => $p->cursor_y,
+                'color' => $p->color,
+                'username' => $p->username,
                 'isDeveloper' => $p->is_developer,
             ]);
 
@@ -810,12 +857,12 @@ class GameController extends Controller
     public function players(Request $request): JsonResponse
     {
         $callerId = session('player_id');
-        $ttl      = config('game.cursor_ttl', 60);
-        $room     = $request->route('room');
+        $ttl = config('game.cursor_ttl', 60);
+        $room = $request->route('room');
 
         if ($room) {
             $board = GameBoard::where('slug', $room)->first();
-            if (!$board) {
+            if (! $board) {
                 return response()->json(['top5' => [], 'my_rank' => null, 'players' => []]);
             }
             $boardId = $board->id;
@@ -833,7 +880,7 @@ class GameController extends Controller
             $myRank = null;
             if ($callerId) {
                 $myScore = BoardScore::where(['board_id' => $boardId, 'player_id' => $callerId])->value('score') ?? 0;
-                $myRank  = BoardScore::where('board_id', $boardId)->where('score', '>', $myScore)->count() + 1;
+                $myRank = BoardScore::where('board_id', $boardId)->where('score', '>', $myScore)->count() + 1;
             }
 
             // All room scores keyed by player_id for O(1) lookup
@@ -844,13 +891,13 @@ class GameController extends Controller
                 ->select(['id', 'username', 'color', 'is_developer', 'cursor_x', 'cursor_y'])
                 ->get()
                 ->map(fn ($p) => [
-                    'id'           => $p->id,
-                    'username'     => $p->username,
-                    'color'        => $p->color,
+                    'id' => $p->id,
+                    'username' => $p->username,
+                    'color' => $p->color,
                     'is_developer' => $p->is_developer,
-                    'score'        => $boardScores[$p->id] ?? 0,
-                    'cursor_x'     => $p->cursor_x,
-                    'cursor_y'     => $p->cursor_y,
+                    'score' => $boardScores[$p->id] ?? 0,
+                    'cursor_x' => $p->cursor_x,
+                    'cursor_y' => $p->cursor_y,
                 ])
                 ->sortByDesc('score')
                 ->values();
@@ -866,11 +913,11 @@ class GameController extends Controller
             ->select(['id', 'username', 'color', 'is_developer', 'score'])
             ->get()
             ->map(fn ($p) => [
-                'id'           => $p->id,
-                'username'     => $p->username,
-                'color'        => $p->color,
+                'id' => $p->id,
+                'username' => $p->username,
+                'color' => $p->color,
                 'is_developer' => $p->is_developer,
-                'score'        => $p->score,
+                'score' => $p->score,
             ]);
 
         // Caller's rank (1-based), null if not logged in
@@ -889,17 +936,17 @@ class GameController extends Controller
             ->orderByDesc('score')
             ->get()
             ->map(fn ($p) => [
-                'id'           => $p->id,
-                'username'     => $p->username,
-                'color'        => $p->color,
+                'id' => $p->id,
+                'username' => $p->username,
+                'color' => $p->color,
                 'is_developer' => $p->is_developer,
-                'score'        => $p->score,
-                'cursor_x'     => $p->cursor_x,
-                'cursor_y'     => $p->cursor_y,
+                'score' => $p->score,
+                'cursor_x' => $p->cursor_x,
+                'cursor_y' => $p->cursor_y,
             ]);
 
         return response()->json([
-            'top5'    => $top5,
+            'top5' => $top5,
             'my_rank' => $myRank,
             'players' => $players,
         ]);
@@ -929,7 +976,7 @@ class GameController extends Controller
     public function myRooms(Request $request): JsonResponse
     {
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
         }
 
@@ -937,12 +984,12 @@ class GameController extends Controller
             ->orderByDesc('created_at')
             ->get(['slug', 'width', 'height', 'mine_count', 'status', 'created_at'])
             ->map(fn ($b) => [
-                'slug'       => $b->slug,
-                'width'      => $b->width,
-                'height'     => $b->height,
+                'slug' => $b->slug,
+                'width' => $b->width,
+                'height' => $b->height,
                 'mine_count' => $b->mine_count,
-                'status'     => $b->status,
-                'url'        => route('room.show', ['room' => $b->slug]),
+                'status' => $b->status,
+                'url' => route('room.show', ['room' => $b->slug]),
             ]);
 
         return response()->json(['ok' => true, 'rooms' => $rooms]);
@@ -959,18 +1006,21 @@ class GameController extends Controller
     public function revealInRoom(Request $request, string $room, int $x, int $y): JsonResponse
     {
         $request->attributes->set('room', $room);
+
         return $this->reveal($request, $x, $y);
     }
 
     public function flagInRoom(Request $request, string $room, int $x, int $y): JsonResponse
     {
         $request->attributes->set('room', $room);
+
         return $this->flag($request, $x, $y);
     }
 
     public function chordInRoom(Request $request, string $room, int $x, int $y): JsonResponse
     {
         $request->attributes->set('room', $room);
+
         return $this->chord($request, $x, $y);
     }
 
@@ -980,7 +1030,7 @@ class GameController extends Controller
      * Return a query builder scoped to the correct board:
      * the private room identified by $slug, or the current public board.
      */
-    private function boardLockQuery(?string $room): \Illuminate\Database\Eloquent\Builder
+    private function boardLockQuery(?string $room): Builder
     {
         return $room
             ? GameBoard::where('slug', $room)
@@ -1000,5 +1050,4 @@ class GameController extends Controller
             ? "minesweeper:timeout:room:{$room}:{$playerId}"
             : "minesweeper:timeout:main:{$playerId}";
     }
-
 }
