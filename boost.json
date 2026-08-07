@@ -1,0 +1,19 @@
+{
+    "agents": [
+        "claude_code",
+        "codex"
+    ],
+    "cloud": true,
+    "guidelines": true,
+    "mcp": true,
+    "nightwatch": true,
+    "sail": true,
+    "skills": [
+        "infer-conventions",
+        "laravel-best-practices",
+        "configure-nightwatch",
+        "echo-development",
+        "tailwindcss-development",
+        "deploying-laravel-cloud"
+    ]
+}
