@@ -6,6 +6,7 @@ use App\Events\PlayerColorChanged;
 use App\Events\PlayerJoined;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Player;
+use App\Rules\NotProfane;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,9 +43,9 @@ class PlayerController extends Controller
             ->get();
 
         $gamesPlayed = $player->games_played;
-        $minesHit    = $player->mines_hit;
-        $bestScore   = $player->best_score;
-        $avgCells    = $gamesPlayed > 0
+        $minesHit = $player->mines_hit;
+        $bestScore = $player->best_score;
+        $avgCells = $gamesPlayed > 0
             ? round(($player->lifetime_cells_cleared + $player->cells_cleared) / ($gamesPlayed + 1))
             : $player->cells_cleared;
 
@@ -62,9 +63,9 @@ class PlayerController extends Controller
     public function join(Request $request): JsonResponse
     {
         $request->validate([
-            'username' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[a-zA-Z0-9_\- ]+$/'],
-            'color'    => ['required', 'string'],
-            'email'    => ['nullable', 'email', 'max:254'],
+            'username' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[a-zA-Z0-9_\- ]+$/', new NotProfane],
+            'color' => ['required', 'string'],
+            'email' => ['nullable', 'email', 'max:254'],
         ]);
 
         // Case-insensitive uniqueness check
@@ -78,12 +79,12 @@ class PlayerController extends Controller
         }
 
         // Generate a zero-padded 5-digit password (e.g. "04271")
-        $plain  = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+        $plain = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
         $player = Player::create([
             'username' => $request->username,
-            'email'    => $email,
+            'email' => $email,
             'password' => Hash::make($plain),
-            'color'    => $request->color,
+            'color' => $request->color,
         ]);
         $player->recordActivity($request);
 
@@ -92,11 +93,11 @@ class PlayerController extends Controller
         broadcast(new PlayerJoined($player->id, $player->username, $player->color));
 
         return response()->json([
-            'ok'        => true,
+            'ok' => true,
             'player_id' => $player->id,
-            'username'  => $player->username,
-            'color'     => $player->color,
-            'password'  => $plain,
+            'username' => $player->username,
+            'color' => $player->color,
+            'password' => $plain,
         ]);
     }
 
@@ -106,7 +107,7 @@ class PlayerController extends Controller
     public function changeColor(Request $request): JsonResponse
     {
         $playerId = session('player_id');
-        if (!$playerId) {
+        if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
         }
 
@@ -118,14 +119,14 @@ class PlayerController extends Controller
         $rateLimitKey = "minesweeper:color-change:{$playerId}";
         if (RateLimiter::tooManyAttempts($rateLimitKey, 1)) {
             return response()->json([
-                'ok'          => false,
-                'reason'      => 'rate_limited',
+                'ok' => false,
+                'reason' => 'rate_limited',
                 'retry_after' => RateLimiter::availableIn($rateLimitKey),
             ]);
         }
 
         $player = Player::find($playerId);
-        if (!$player) {
+        if (! $player) {
             return response()->json(['ok' => false, 'reason' => 'no_player'], 404);
         }
 
@@ -151,7 +152,7 @@ class PlayerController extends Controller
 
         $player = Player::whereRaw('LOWER(username) = LOWER(?)', [$request->username])->first();
 
-        if (!$player || !Hash::check($request->password, $player->password)) {
+        if (! $player || ! Hash::check($request->password, $player->password)) {
             return response()->json(['ok' => false, 'reason' => 'invalid_credentials'], 401);
         }
 
@@ -162,13 +163,13 @@ class PlayerController extends Controller
         broadcast(new PlayerJoined($player->id, $player->username, $player->color));
 
         return response()->json([
-            'ok'            => true,
-            'player_id'     => $player->id,
-            'username'      => $player->username,
-            'color'         => $player->color,
-            'score'         => $player->score,
-            'lifetime_score'=> $player->lifetime_score,
-            'win_flag_bonus'=> $player->win_flag_bonus,
+            'ok' => true,
+            'player_id' => $player->id,
+            'username' => $player->username,
+            'color' => $player->color,
+            'score' => $player->score,
+            'lifetime_score' => $player->lifetime_score,
+            'win_flag_bonus' => $player->win_flag_bonus,
         ]);
     }
 
@@ -183,7 +184,7 @@ class PlayerController extends Controller
         ]);
 
         // Rate-limit: 3 requests per hour per email address
-        $rateLimitKey = 'forgot-password:' . strtolower(trim($request->email));
+        $rateLimitKey = 'forgot-password:'.strtolower(trim($request->email));
         if (RateLimiter::tooManyAttempts($rateLimitKey, 3)) {
             return response()->json(['ok' => false, 'reason' => 'rate_limited']);
         }
