@@ -6,6 +6,7 @@ use App\Http\Controllers\PlayerController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [GameController::class, 'index']);
+Route::view('/privacy', 'privacy')->name('privacy');
 Route::get('/game/state', [GameController::class, 'state']);
 Route::middleware('banned')->group(function () {
     Route::post('/game/reveal/{x}/{y}', [GameController::class, 'reveal'])->whereNumber(['x', 'y']);

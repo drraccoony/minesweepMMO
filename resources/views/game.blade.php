@@ -440,6 +440,10 @@
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
             Switch Account
         </button>
+        <a href="{{ route('privacy') }}"
+            class="block text-center text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+            Privacy Policy
+        </a>
 
     </div>
 
@@ -832,7 +836,11 @@
                 </p>
                 <a href="https://t.me/minesweep_online" target="_blank" rel="noopener noreferrer"
                     class="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold transition">
-                    <span aria-hidden="true">💬</span> Join us on Telegram
+                    <i class="fa-brands fa-telegram"></i> Join us on Telegram
+                </a>
+                <a href="{{ route('privacy') }}"
+                    class="block text-center text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+                    Privacy Policy
                 </a>
             </div>
 
