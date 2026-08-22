@@ -383,11 +383,18 @@
             <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your password</p>
             <div class="flex items-center justify-between gap-2">
                 <p id="profile-password" class="font-mono text-2xl tracking-widest text-emerald-400 font-bold truncate"></p>
-                <button id="btn-copy-password"
-                    class="shrink-0 px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-300 text-xs transition"
-                    title="Copy password">
-                    Copy
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="btn-toggle-password" type="button"
+                        class="w-7 h-7 flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-300 transition"
+                        title="Show password" aria-label="Show password" aria-pressed="false">
+                        <i class="fa-solid fa-eye text-xs"></i>
+                    </button>
+                    <button id="btn-copy-password" type="button"
+                        class="w-7 h-7 flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-300 transition"
+                        title="Copy password" aria-label="Copy password">
+                        <i class="fa-solid fa-copy text-xs"></i>
+                    </button>
+                </div>
             </div>
             <p class="text-xs text-slate-600 mt-1">Use this to rejoin on another device</p>
         </div>
@@ -450,7 +457,7 @@
             <div class="space-y-2">
                 <button id="btn-change-color"
                     class="w-full py-2.5 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm transition flex items-center justify-between">
-                    <span>Color</span>
+                    <span>Player Color</span>
                     <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
                 </button>
                 <button id="btn-change-password"
@@ -458,6 +465,58 @@
                     <span>Password</span>
                     <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
                 </button>
+            </div>
+            <div class="border-t border-slate-700 mt-4 pt-3">
+                <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Theme Support</p>
+                <p class="text-xs text-slate-600 mb-2">Changes the gameboard's icons &amp; colors.</p>
+                <div class="flex gap-2">
+                    <button type="button" data-theme="classic"
+                        class="icon-theme-option flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        <span class="block text-lg mb-1">🚩 💥</span>
+                        Classic
+                        <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">Emoji icons</span>
+                    </button>
+                    <button type="button" data-theme="fontawesome"
+                        class="icon-theme-option flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        <span class="block text-lg mb-1"><i class="fa-solid fa-flag"></i> <i class="fa-solid fa-explosion"></i></span>
+                        Font Awesome
+                        <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">FA icons</span>
+                    </button>
+                    <button type="button" data-theme="windows"
+                        class="icon-theme-option flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        <span class="flex items-center justify-center gap-1.5 mb-1">
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                                <line x1="6" y1="2" x2="6" y2="13" stroke="#000" stroke-width="1.5"/>
+                                <polygon points="6,2 13,5 6,8" fill="#ef4444"/>
+                                <line x1="3" y1="13" x2="9" y2="13" stroke="#000" stroke-width="1.5"/>
+                            </svg>
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                                <g stroke="#000" stroke-width="1.5" stroke-linecap="round">
+                                    <line x1="8" y1="1" x2="8" y2="15"/>
+                                    <line x1="1" y1="8" x2="15" y2="8"/>
+                                    <line x1="3" y1="3" x2="13" y2="13"/>
+                                    <line x1="13" y1="3" x2="3" y2="13"/>
+                                </g>
+                                <circle cx="8" cy="8" r="4" fill="#000"/>
+                                <circle cx="6.5" cy="6.5" r="1.1" fill="#fff"/>
+                            </svg>
+                        </span>
+                        Windows Classic
+                        <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">Windows-style board</span>
+                    </button>
+                </div>
+            </div>
+            <div class="border-t border-slate-700 mt-4 pt-3">
+                <div class="flex items-center justify-between mb-1">
+                    <p class="text-xs text-slate-500 uppercase tracking-wide">Scroll Zoom Step</p>
+                    <span id="setting-zoom-step-value" class="text-xs text-slate-400 font-mono">5%</span>
+                </div>
+                <input id="setting-zoom-step" type="range" min="5" max="40" step="5" value="5"
+                    class="w-full accent-emerald-500">
+                <div class="flex justify-between text-[10px] text-slate-600 mt-0.5">
+                    <span>Fine</span>
+                    <span>Coarse</span>
+                </div>
             </div>
         </div>
     </div>
@@ -500,7 +559,7 @@
                     <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">New password</label>
                     <input id="input-new-password" type="password" maxlength="72" autocomplete="new-password"
                         class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
-                    <p class="text-xs text-slate-600 mt-1">At least 4 characters. If you have an email on file, we'll send a confirmation.</p>
+                    <p class="text-xs text-slate-600 mt-1">At least 5 characters. If you have an email on file, we'll send a confirmation.</p>
                 </div>
             </div>
             <p id="password-modal-error" class="hidden text-sm text-red-400 mb-3"></p>

@@ -105,7 +105,7 @@ class PlayerController extends Controller
     }
 
     /**
-     * Change the current player's colour. Rate-limited to once per 30 minutes.
+     * Change the current player's colour. Rate-limited to once per minute.
      */
     public function changeColor(Request $request): JsonResponse
     {
@@ -145,6 +145,7 @@ class PlayerController extends Controller
 
     /**
      * Set a custom password for the current player, replacing their generated one.
+     * Rate-limited to once per minute.
      */
     public function changePassword(Request $request): JsonResponse
     {
@@ -154,8 +155,18 @@ class PlayerController extends Controller
         }
 
         $request->validate([
-            'password' => ['required', 'string', 'min:4', 'max:72'],
+            'password' => ['required', 'string', 'min:5', 'max:72'],
         ]);
+
+        $cooldown = config('game.password_change_cooldown', 60);
+        $rateLimitKey = "minesweeper:password-change:{$playerId}";
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 1)) {
+            return response()->json([
+                'ok' => false,
+                'reason' => 'rate_limited',
+                'retry_after' => RateLimiter::availableIn($rateLimitKey),
+            ]);
+        }
 
         $player = Player::find($playerId);
         if (! $player) {
@@ -164,6 +175,8 @@ class PlayerController extends Controller
 
         $player->password = Hash::make($request->input('password'));
         $player->save();
+
+        RateLimiter::hit($rateLimitKey, $cooldown);
 
         $emailed = false;
         if ($player->email) {

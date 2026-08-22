@@ -149,7 +149,7 @@ let pendingChord = false;  // a chord was already dispatched; skip sibling-butto
 
 // ─── Colours ─────────────────────────────────────────────────────────────────
 
-const C = {
+const PALETTE_MODERN = {
     bg:          '#0f172a',
     unrevealed:  '#334155',
     unrevBorder: '#475569',
@@ -169,6 +169,32 @@ const C = {
         '#64748b',  // 8
     ],
 };
+
+// Matches the original Windows Minesweeper's gray/beveled look and number colors.
+const PALETTE_CLASSIC = {
+    bg:          '#808080',
+    unrevealed:  '#c0c0c0',
+    unrevBorder: '#808080',
+    revealed:    '#c0c0c0',
+    revBorder:   '#808080',
+    flagBg:      '#c0c0c0',
+    detonated:   '#ff0000',
+    numbers: [
+        null,
+        '#0000ff',  // 1
+        '#008000',  // 2
+        '#ff0000',  // 3
+        '#000080',  // 4
+        '#800000',  // 5
+        '#008080',  // 6
+        '#000000',  // 7
+        '#808080',  // 8
+    ],
+};
+
+// Active board palette; swapped by setIconTheme(). Kept as `C` since every
+// render call site below already reads C.<field> directly.
+let C = PALETTE_MODERN;
 
 // ─── Mini-map ─────────────────────────────────────────────────────────────────
 
@@ -426,6 +452,44 @@ function rainbowGradient(sx, sy, cellPx, now) {
     return g;
 }
 
+// Draws a cell's border. Under the Windows-Classic palette this is a Windows-95-style
+// 3D bevel (raised for closed/flagged cells, sunken for revealed ones); otherwise a
+// flat stroke, matching the original single-strokeRect look.
+function drawCellBorder(ctx, sx, sy, cellPx, raised) {
+    if (C !== PALETTE_CLASSIC) {
+        ctx.strokeStyle = raised ? C.unrevBorder : C.revBorder;
+        ctx.lineWidth   = Math.max(0.5, cellPx * 0.03);
+        ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+        return;
+    }
+
+    const bw    = Math.max(1, cellPx * 0.09);
+    const light = raised ? '#ffffff' : '#808080';
+    const dark  = raised ? '#808080' : '#ffffff';
+
+    ctx.fillStyle = light;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + cellPx, sy);
+    ctx.lineTo(sx + cellPx - bw, sy + bw);
+    ctx.lineTo(sx + bw, sy + bw);
+    ctx.lineTo(sx + bw, sy + cellPx - bw);
+    ctx.lineTo(sx, sy + cellPx);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = dark;
+    ctx.beginPath();
+    ctx.moveTo(sx + cellPx, sy);
+    ctx.lineTo(sx + cellPx, sy + cellPx);
+    ctx.lineTo(sx, sy + cellPx);
+    ctx.lineTo(sx + bw, sy + cellPx - bw);
+    ctx.lineTo(sx + cellPx - bw, sy + cellPx - bw);
+    ctx.lineTo(sx + cellPx - bw, sy + bw);
+    ctx.closePath();
+    ctx.fill();
+}
+
 function drawCell(cx, cy, cellPx, now) {
     const idx             = cy * state.width + cx;
     const sx              = cx * cellPx + pan.x;
@@ -459,9 +523,7 @@ function drawCell(cx, cy, cellPx, now) {
     if (animPending) {
         ctx.fillStyle = C.unrevealed;
         ctx.fillRect(sx, sy, cellPx, cellPx);
-        ctx.strokeStyle = C.unrevBorder;
-        ctx.lineWidth = Math.max(0.5, cellPx * 0.03);
-        ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+        drawCellBorder(ctx, sx, sy, cellPx, true);
         return;
     }
 
@@ -470,9 +532,7 @@ function drawCell(cx, cy, cellPx, now) {
         // Paint the unrevealed background that shows through during the scale-in
         ctx.fillStyle = C.unrevealed;
         ctx.fillRect(sx, sy, cellPx, cellPx);
-        ctx.strokeStyle = C.unrevBorder;
-        ctx.lineWidth = Math.max(0.5, cellPx * 0.03);
-        ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+        drawCellBorder(ctx, sx, sy, cellPx, true);
         // Scale from the cell centre and fade in
         ctx.save();
         ctx.globalAlpha = animAlpha;
@@ -497,9 +557,7 @@ function drawCell(cx, cy, cellPx, now) {
                 // Draw the plain unrevealed cell behind the scaling flag
                 ctx.fillStyle = C.unrevealed;
                 ctx.fillRect(sx, sy, cellPx, cellPx);
-                ctx.strokeStyle = C.unrevBorder;
-                ctx.lineWidth = Math.max(0.5, cellPx * 0.03);
-                ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+                drawCellBorder(ctx, sx, sy, cellPx, true);
                 ctx.save();
                 ctx.translate(sx + cellPx * 0.5, sy + cellPx * 0.5);
                 ctx.scale(scale, scale);
@@ -559,9 +617,7 @@ function drawCell(cx, cy, cellPx, now) {
         }
     }
 
-    ctx.strokeStyle = isRevealed ? C.revBorder : C.unrevBorder;
-    ctx.lineWidth   = Math.max(0.5, cellPx * 0.03);
-    ctx.strokeRect(sx + 0.5, sy + 0.5, cellPx - 1, cellPx - 1);
+    drawCellBorder(ctx, sx, sy, cellPx, !isRevealed);
 
     if (cellPx < 8) {
         if (animating)     { ctx.restore(); ctx.globalAlpha = 1; }
@@ -575,11 +631,9 @@ function drawCell(cx, cy, cellPx, now) {
     ctx.textBaseline = 'middle';
 
     if (isDet || isDetonatedFlag) {
-        ctx.font = `${cellPx * 0.6}px sans-serif`;
-        ctx.fillText('💥', cx2, cy2);
+        drawBoardIcon(ctx, 'explosion', cx2, cy2, cellPx * 0.6);
     } else if (isFlagged) {
-        ctx.font = `${cellPx * 0.6}px sans-serif`;
-        ctx.fillText('🚩', cx2, cy2);
+        drawBoardIcon(ctx, 'flag', cx2, cy2, cellPx * 0.6);
     } else if (isRevealed) {
         const count = state.revealed.get(idx);
         const visibleCount = (state.mutations.includes('fog_of_war') && revealedByPid.get(idx) !== state.myPlayerId)
@@ -820,6 +874,12 @@ async function apiPost(url, body = null) {
         handleBanned();
     }
     return data;
+}
+
+// Formats a rate-limit retry_after (seconds) as "45s" or "2 min".
+function formatRetryAfter(seconds) {
+    const s = Math.max(1, Math.ceil(seconds));
+    return s < 60 ? `${s}s` : `${Math.ceil(s / 60)} min`;
 }
 
 function handleBanned() {
@@ -1580,6 +1640,140 @@ function savePlayerLocal(username, color, password) {
     localStorage.setItem('minesweeper_player', JSON.stringify({ username, color, password }));
 }
 
+// ─── Gameboard theme (icons + colors) ─────────────────────────────────────────
+
+const ICON_THEME_KEY = 'minesweeper_icon_theme';
+let iconTheme = 'classic';
+
+// Each theme bundles an icon set with a board color palette.
+const THEMES = {
+    classic:     { icons: 'emoji',  palette: PALETTE_MODERN },
+    fontawesome: { icons: 'fa',     palette: PALETTE_MODERN },
+    windows:     { icons: 'sprite', palette: PALETTE_CLASSIC },
+};
+
+// Board glyphs per icon set. "emoji" draws the emoji as before; "fa" draws a Font
+// Awesome solid glyph (its private-use-area codepoint) in a matching color, since
+// unlike color emoji, FA glyphs are painted with the canvas fill color. "sprite" is
+// drawn from scratch with canvas primitives below — an original vector recreation
+// of the classic mine/flag look, not a copy of any existing artwork.
+const BOARD_ICONS = {
+    flag:      { emoji: '🚩', fa: '\uf024', faColor: '#ffffff' },
+    explosion: { emoji: '💥', fa: '\ue4e9', faColor: '#ef4444' },
+};
+
+// Original vector recreation of a classic spiky mine: a black ball with 8 radiating
+// spikes and a small highlight dot, sized relative to the cell.
+function drawClassicMineSprite(ctx, x, y, size) {
+    const r = size * 0.28;
+
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = Math.max(1, size * 0.09);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r * 0.75, y + Math.sin(a) * r * 0.75);
+        ctx.lineTo(x + Math.cos(a) * r * 1.7,  y + Math.sin(a) * r * 1.7);
+        ctx.stroke();
+    }
+
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+// Original vector recreation of a classic red flag on a black pole and base.
+function drawClassicFlagSprite(ctx, x, y, size) {
+    const poleX  = x - size * 0.08;
+    const top    = y - size * 0.32;
+    const bottom = y + size * 0.32;
+
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = Math.max(1, size * 0.07);
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(poleX, top);
+    ctx.lineTo(poleX, bottom);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(poleX, top);
+    ctx.lineTo(poleX + size * 0.4, top + size * 0.16);
+    ctx.lineTo(poleX, top + size * 0.32);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = Math.max(1, size * 0.1);
+    ctx.beginPath();
+    ctx.moveTo(poleX - size * 0.18, bottom);
+    ctx.lineTo(poleX + size * 0.18, bottom);
+    ctx.stroke();
+}
+
+// Draws a themed board icon (flag / mine) centered at (x, y) at the given size.
+function drawBoardIcon(ctx, name, x, y, size) {
+    const def = BOARD_ICONS[name];
+    if (!def) return;
+    const iconSet = THEMES[iconTheme].icons;
+    if (iconSet === 'fa') {
+        ctx.font = `900 ${size}px "Font Awesome 7 Free"`;
+        ctx.fillStyle = def.faColor;
+        ctx.fillText(def.fa, x, y);
+    } else if (iconSet === 'sprite') {
+        if (name === 'flag') {
+            drawClassicFlagSprite(ctx, x, y, size);
+        } else {
+            drawClassicMineSprite(ctx, x, y, size);
+        }
+    } else {
+        ctx.font = `${size}px sans-serif`;
+        ctx.fillText(def.emoji, x, y);
+    }
+}
+
+function setIconTheme(theme) {
+    iconTheme = THEMES[theme] ? theme : 'classic';
+    C = THEMES[iconTheme].palette;
+    localStorage.setItem(ICON_THEME_KEY, iconTheme);
+
+    document.querySelectorAll('.icon-theme-option').forEach(btn => {
+        const selected = btn.dataset.theme === iconTheme;
+        btn.classList.toggle('border-emerald-500', selected);
+        btn.classList.toggle('bg-slate-700',        selected);
+        btn.classList.toggle('text-white',          selected);
+        btn.classList.toggle('border-slate-600',    !selected);
+        btn.classList.toggle('text-slate-400',      !selected);
+    });
+
+    render();
+
+    // Canvas text doesn't repaint itself once a webfont finishes loading, so force
+    // one more render when the Font Awesome font becomes available.
+    if (THEMES[iconTheme].icons === 'fa' && document.fonts?.load) {
+        document.fonts.load('900 32px "Font Awesome 7 Free"').then(() => render());
+    }
+}
+
+function loadIconThemeSetting() {
+    const raw = localStorage.getItem(ICON_THEME_KEY);
+    setIconTheme(THEMES[raw] ? raw : 'classic');
+}
+
+function setupIconThemePicker() {
+    document.querySelectorAll('.icon-theme-option').forEach(btn => {
+        btn.addEventListener('click', () => setIconTheme(btn.dataset.theme));
+    });
+}
+
 // ─── Minimap visibility ───────────────────────────────────────────────────────
 
 const MINIMAP_KEY = 'minesweeper_minimap_visible';
@@ -1631,7 +1825,34 @@ function loadCursorsSetting() {
     setCursorsVisible(raw === null || raw === '1');
 }
 
+// ─── Scroll zoom step ─────────────────────────────────────────────────────────
 
+const ZOOM_STEP_KEY = 'minesweeper_zoom_step_pct';
+const ZOOM_STEP_DEFAULT = 5;
+let zoomStepPct = ZOOM_STEP_DEFAULT;
+
+function setZoomStepPct(pct) {
+    zoomStepPct = Math.min(40, Math.max(5, pct));
+
+    const slider = document.getElementById('setting-zoom-step');
+    const label  = document.getElementById('setting-zoom-step-value');
+    if (slider && Number(slider.value) !== zoomStepPct) slider.value = zoomStepPct;
+    if (label) label.textContent = `${zoomStepPct}%`;
+
+    localStorage.setItem(ZOOM_STEP_KEY, String(zoomStepPct));
+}
+
+function loadZoomStepSetting() {
+    const raw = localStorage.getItem(ZOOM_STEP_KEY);
+    const pct = raw !== null ? parseInt(raw, 10) : ZOOM_STEP_DEFAULT;
+    setZoomStepPct(Number.isFinite(pct) ? pct : ZOOM_STEP_DEFAULT);
+}
+
+function setupZoomStepSlider() {
+    document.getElementById('setting-zoom-step')?.addEventListener('input', (e) => {
+        setZoomStepPct(parseInt(e.target.value, 10));
+    });
+}
 
 const VP_KEY = 'minesweeper_viewport';
 let vpSaveTimer = null;
@@ -1941,12 +2162,36 @@ function showProfile() {
     const uEl = document.getElementById('profile-username');
     const pEl = document.getElementById('profile-password');
     if (uEl) uEl.textContent = name;
-    if (pEl) pEl.textContent = pass;
+    if (pEl) pEl.dataset.password = pass;
+    setPasswordRevealed(false);
 
     const link = document.getElementById('profile-link');
     if (link) link.href = `/player/${encodeURIComponent(name)}`;
 
     document.getElementById('profile-panel').classList.remove('hidden');
+}
+
+// Shows/hides the actual password text in the profile panel, swapping the eye icon
+// and dot-masking the value (dot count mirrors length so users see a length hint).
+function setPasswordRevealed(revealed) {
+    const pEl  = document.getElementById('profile-password');
+    const btn  = document.getElementById('btn-toggle-password');
+    const icon = btn?.querySelector('i');
+    if (!pEl) return;
+
+    const pass = pEl.dataset.password ?? '';
+    pEl.textContent = revealed ? pass : '•'.repeat(Math.max(5, pass.length));
+
+    if (btn) {
+        const label = revealed ? 'Hide password' : 'Show password';
+        btn.setAttribute('aria-pressed', String(revealed));
+        btn.setAttribute('aria-label', label);
+        btn.title = label;
+    }
+    if (icon) {
+        icon.classList.toggle('fa-eye', !revealed);
+        icon.classList.toggle('fa-eye-slash', revealed);
+    }
 }
 
 function hideProfile() {
@@ -2121,6 +2366,28 @@ function setupOnboarding() {
         else hideProfile();
     });
 
+    // Toggle password visibility in profile panel
+    document.getElementById('btn-toggle-password')?.addEventListener('click', () => {
+        const btn = document.getElementById('btn-toggle-password');
+        setPasswordRevealed(btn.getAttribute('aria-pressed') !== 'true');
+    });
+
+    // Copy password from profile panel
+    document.getElementById('btn-copy-password')?.addEventListener('click', () => {
+        const btn  = document.getElementById('btn-copy-password');
+        const icon = btn.querySelector('i');
+        const pass = document.getElementById('profile-password')?.dataset.password;
+        if (!pass) return;
+        navigator.clipboard.writeText(pass).then(() => {
+            icon?.classList.replace('fa-copy', 'fa-check');
+            btn.title = 'Copied!';
+            setTimeout(() => {
+                icon?.classList.replace('fa-check', 'fa-copy');
+                btn.title = 'Copy password';
+            }, 2000);
+        });
+    });
+
     // Switch account from profile panel
     document.getElementById('btn-switch-account').addEventListener('click', () => {
         hideProfile();
@@ -2244,8 +2511,7 @@ function setupColorModal() {
         const data = await apiPost('/player/color', { color });
         if (!data.ok) {
             if (data.reason === 'rate_limited') {
-                const mins = Math.ceil((data.retry_after ?? 1800) / 60);
-                errorEl.textContent = `Color change on cooldown — try again in ${mins} min.`;
+                errorEl.textContent = `Color change on cooldown. Try again in ${formatRetryAfter(data.retry_after ?? 60)}.`;
             } else {
                 errorEl.textContent = data.message ?? 'Failed to save color.';
             }
@@ -2297,8 +2563,8 @@ function setupPasswordModal() {
         const newPassword = document.getElementById('input-new-password')?.value ?? '';
         errorEl.classList.add('hidden');
 
-        if (newPassword.length < 4) {
-            errorEl.textContent = 'New password must be at least 4 characters.';
+        if (newPassword.length < 5) {
+            errorEl.textContent = 'New password must be at least 5 characters.';
             errorEl.classList.remove('hidden');
             return;
         }
@@ -2306,7 +2572,11 @@ function setupPasswordModal() {
         const data = await apiPost('/player/password', { password: newPassword });
 
         if (!data.ok) {
-            errorEl.textContent = data.message ?? 'Failed to save password.';
+            if (data.reason === 'rate_limited') {
+                errorEl.textContent = `Password change on cooldown — try again in ${formatRetryAfter(data.retry_after ?? 60)}.`;
+            } else {
+                errorEl.textContent = data.message ?? 'Failed to save password.';
+            }
             errorEl.classList.remove('hidden');
             return;
         }
@@ -2816,7 +3086,8 @@ canvas.addEventListener('contextmenu', (e) => {
 
 canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const factor  = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    const step    = 1 + zoomStepPct / 100;
+    const factor  = e.deltaY < 0 ? step : 1 / step;
     const newZoom = Math.min(ZOOM_MAX, Math.max(getMinZoom(), zoom * factor));
     pan.x = e.clientX - (e.clientX - pan.x) * (newZoom / zoom);
     pan.y = e.clientY - (e.clientY - pan.y) * (newZoom / zoom);
@@ -3147,6 +3418,8 @@ resize();
 setupEcho();
 setupOnboarding();
 setupSettingsModal();
+setupIconThemePicker();
+setupZoomStepSlider();
 setupColorModal();
 setupPasswordModal();
 setupPlayersModal();
@@ -3159,6 +3432,8 @@ setupScorePanel();
 setupCreateRoom();
 loadMinimapSetting();
 loadCursorsSetting();
+loadIconThemeSetting();
+loadZoomStepSetting();
 loadState();
 
 // Win summary dismiss on backdrop click

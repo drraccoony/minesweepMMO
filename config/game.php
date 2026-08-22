@@ -11,7 +11,7 @@ return [
     | Set GAME_FLAG_LIMIT in your .env to override the default.
     |
     */
-    'flag_limit' => (int) env('GAME_FLAG_LIMIT', 60),
+    'flag_limit' => (int) env('GAME_FLAG_LIMIT', 600),
 
     /*
     |--------------------------------------------------------------------------
@@ -53,7 +53,7 @@ return [
     |
     */
     'cursor_interval' => (int) env('GAME_CURSOR_INTERVAL', 3),
-    'cursor_ttl'      => (int) env('GAME_CURSOR_TTL', 60),
+    'cursor_ttl' => (int) env('GAME_CURSOR_TTL', 60),
 
     /*
     |--------------------------------------------------------------------------
@@ -74,10 +74,22 @@ return [
     |
     | How many seconds a player must wait between color changes.
     | Set GAME_COLOR_CHANGE_COOLDOWN in your .env to override the default.
-    | Default: 1800 (30 minutes)
+    | Default: 600 (10 minutes)
     |
     */
-    'color_change_cooldown' => (int) env('GAME_COLOR_CHANGE_COOLDOWN', 1800),
+    'color_change_cooldown' => (int) env('GAME_COLOR_CHANGE_COOLDOWN', 600),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Password change cooldown
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds a player must wait between password changes.
+    | Set GAME_PASSWORD_CHANGE_COOLDOWN in your .env to override the default.
+    | Default: 60 (1 minute)
+    |
+    */
+    'password_change_cooldown' => (int) env('GAME_PASSWORD_CHANGE_COOLDOWN', 60),
 
     /*
     |--------------------------------------------------------------------------
