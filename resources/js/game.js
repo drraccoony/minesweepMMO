@@ -1946,8 +1946,20 @@ async function joinPlayer(username, color) {
     const errorEl = document.getElementById('join-error');
     errorEl.classList.add('hidden');
 
+    const turnstileToken = document.querySelector('#turnstile-widget [name="cf-turnstile-response"]')?.value;
+    if (!turnstileToken) {
+        errorEl.textContent = 'Please complete the verification challenge.';
+        errorEl.classList.remove('hidden');
+        return;
+    }
+
     const email = document.getElementById('input-email')?.value.trim() || null;
-    const data = await apiPost('/player/join', { username: username.trim(), color, email: email || undefined });
+    const data = await apiPost('/player/join', {
+        username: username.trim(),
+        color,
+        email: email || undefined,
+        'cf-turnstile-response': turnstileToken,
+    });
 
     if (!data.ok) {
         const msgs = {
@@ -1956,6 +1968,7 @@ async function joinPlayer(username, color) {
         };
         errorEl.textContent = msgs[data.reason] ?? (data.message ?? 'Something went wrong.');
         errorEl.classList.remove('hidden');
+        window.turnstile?.reset('#turnstile-widget');
         return;
     }
 

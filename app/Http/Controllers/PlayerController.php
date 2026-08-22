@@ -7,6 +7,7 @@ use App\Events\PlayerJoined;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Player;
 use App\Rules\NotProfane;
+use App\Rules\ValidTurnstile;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +67,7 @@ class PlayerController extends Controller
             'username' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[a-zA-Z0-9_\- ]+$/', new NotProfane],
             'color' => ['required', 'string'],
             'email' => ['nullable', 'email', 'max:254'],
+            'cf-turnstile-response' => ['required', 'string', new ValidTurnstile($request->ip())],
         ]);
 
         // Case-insensitive uniqueness check
