@@ -13,6 +13,7 @@ class Player extends Model
         'password',
         'color',
         'is_developer',
+        'is_banned',
         'score',
         'lifetime_score',
         'cells_cleared',
@@ -34,7 +35,8 @@ class Player extends Model
 
     protected $casts = [
         'last_active_at' => 'datetime',
-        'is_developer'   => 'boolean',
+        'is_developer' => 'boolean',
+        'is_banned' => 'boolean',
     ];
 
     public function boardScores()
@@ -51,6 +53,7 @@ class Player extends Model
         $r = hexdec(substr($hex, 1, 2));
         $g = hexdec(substr($hex, 3, 2));
         $b = hexdec(substr($hex, 5, 2));
+
         return ($r * 0.299 + $g * 0.587 + $b * 0.114) > 170 ? '#0f172a' : '#ffffff';
     }
 
@@ -60,8 +63,8 @@ class Player extends Model
     public function recordActivity(Request $request): void
     {
         $this->last_active_at = now();
-        $this->last_ip         = $request->ip();
-        $this->user_agent      = substr((string) $request->userAgent(), 0, 512);
+        $this->last_ip = $request->ip();
+        $this->user_agent = substr((string) $request->userAgent(), 0, 512);
         $this->save();
     }
 
@@ -84,6 +87,7 @@ class Player extends Model
             static::where('id', $fpId)->increment('lifetime_score', $count);
             static::where('id', $fpId)->update(['win_flag_bonus' => $count]);
         }
+
         return $validFlagsByPlayer;
     }
 }

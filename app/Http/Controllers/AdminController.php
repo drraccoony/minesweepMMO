@@ -19,31 +19,32 @@ class AdminController extends Controller
 
     public function index(): View
     {
-        $authed  = session(self::SESSION_KEY, false);
+        $authed = session(self::SESSION_KEY, false);
         $players = collect();
         $flagCounts = [];
         if ($authed) {
             $players = Player::orderBy('created_at', 'desc')->get();
-            $board   = GameBoard::current();
+            $board = GameBoard::current();
             foreach ($board->flagged ?? [] as $entry) {
                 if (is_array($entry) && isset($entry[1])) {
                     $flagCounts[$entry[1]] = ($flagCounts[$entry[1]] ?? 0) + 1;
                 }
             }
         }
+
         return view('admin', [
-            'authed'               => $authed,
-            'players'              => $players,
-            'flagCounts'           => $flagCounts,
-            'chordingEnabled'      => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
-            'privateRoomsEnabled'  => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
-            'activeMutations'      => $authed ? (GameBoard::current()->mutations ?? []) : [],
+            'authed' => $authed,
+            'players' => $players,
+            'flagCounts' => $flagCounts,
+            'chordingEnabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+            'privateRoomsEnabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
+            'activeMutations' => $authed ? (GameBoard::current()->mutations ?? []) : [],
         ]);
     }
 
     public function login(Request $request): RedirectResponse
     {
-        $input    = $request->input('password', '');
+        $input = $request->input('password', '');
         $expected = env('ADMIN_PASSWORD', '');
 
         if ($expected !== '' && hash_equals($expected, $input)) {
@@ -58,25 +59,26 @@ class AdminController extends Controller
     public function logout(Request $request): RedirectResponse
     {
         $request->session()->forget(self::SESSION_KEY);
+
         return redirect()->route('admin');
     }
 
     public function newGame(Request $request): RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             abort(403);
         }
 
         $data = $request->validate([
-            'width'       => ['required', 'integer', 'min:10', 'max:500'],
-            'height'      => ['required', 'integer', 'min:10', 'max:500'],
-            'mine_pct'    => ['required', 'numeric', 'min:1', 'max:90'],
-            'mutations'   => ['nullable', 'array'],
+            'width' => ['required', 'integer', 'min:10', 'max:500'],
+            'height' => ['required', 'integer', 'min:10', 'max:500'],
+            'mine_pct' => ['required', 'numeric', 'min:1', 'max:90'],
+            'mutations' => ['nullable', 'array'],
             'mutations.*' => ['in:hardcore,high_stakes,no_flagging,purists_wet_dream,fog_of_war,battle_royale'],
         ]);
 
-        $width     = (int) $data['width'];
-        $height    = (int) $data['height'];
+        $width = (int) $data['width'];
+        $height = (int) $data['height'];
         $mineCount = (int) round($width * $height * $data['mine_pct'] / 100);
         $mineCount = max(1, $mineCount);
         $mutations = array_values($data['mutations'] ?? []);
@@ -94,13 +96,13 @@ class AdminController extends Controller
                     'best_score' => DB::raw('CASE WHEN best_score IS NULL OR score > best_score THEN score ELSE best_score END'),
                 ]);
             DB::table('players')->update([
-                'lifetime_score'         => DB::raw('lifetime_score + score'),
+                'lifetime_score' => DB::raw('lifetime_score + score'),
                 'lifetime_cells_cleared' => DB::raw('lifetime_cells_cleared + cells_cleared'),
-                'games_played'           => DB::raw('games_played + 1'),
-                'games_won'              => $oldBoardWon ? DB::raw('games_won + 1') : DB::raw('games_won'),
-                'score'                  => 0,
-                'cells_cleared'          => 0,
-                'win_flag_bonus'         => null,
+                'games_played' => DB::raw('games_played + 1'),
+                'games_won' => $oldBoardWon ? DB::raw('games_won + 1') : DB::raw('games_won'),
+                'score' => 0,
+                'cells_cleared' => 0,
+                'win_flag_bonus' => null,
             ]);
         });
 
@@ -112,20 +114,21 @@ class AdminController extends Controller
 
     public function toggleChording(Request $request): RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             abort(403);
         }
 
         $current = Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true));
-        Cache::forever('minesweeper:chording_enabled', !$current);
+        Cache::forever('minesweeper:chording_enabled', ! $current);
 
         $label = $current ? 'disabled' : 'enabled';
+
         return redirect()->route('admin')->with('success', "Chording {$label}.");
     }
 
-    public function privateGames(Request $request): \Illuminate\View\View|\Illuminate\Http\RedirectResponse
+    public function privateGames(Request $request): View|RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             return redirect()->route('admin');
         }
 
@@ -135,19 +138,20 @@ class AdminController extends Controller
             ->map(function (GameBoard $board) {
                 $owner = $board->owner_id ? Player::find($board->owner_id) : null;
                 $playerCount = BoardScore::where('board_id', $board->id)->count();
-                $topScore    = BoardScore::where('board_id', $board->id)->max('score') ?? 0;
+                $topScore = BoardScore::where('board_id', $board->id)->max('score') ?? 0;
+
                 return (object) [
-                    'id'           => $board->id,
-                    'slug'         => $board->slug,
-                    'width'        => $board->width,
-                    'height'       => $board->height,
-                    'mine_count'   => $board->mine_count,
-                    'status'       => $board->status,
-                    'created_at'   => $board->created_at,
-                    'owner'        => $owner,
+                    'id' => $board->id,
+                    'slug' => $board->slug,
+                    'width' => $board->width,
+                    'height' => $board->height,
+                    'mine_count' => $board->mine_count,
+                    'status' => $board->status,
+                    'created_at' => $board->created_at,
+                    'owner' => $owner,
                     'player_count' => $playerCount,
-                    'top_score'    => $topScore,
-                    'url'          => route('room.show', ['room' => $board->slug]),
+                    'top_score' => $topScore,
+                    'url' => route('room.show', ['room' => $board->slug]),
                 ];
             });
 
@@ -156,7 +160,7 @@ class AdminController extends Controller
 
     public function deleteRoom(Request $request, string $room): RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             abort(403);
         }
 
@@ -171,43 +175,62 @@ class AdminController extends Controller
 
     public function togglePrivateRooms(Request $request): RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             abort(403);
         }
 
         $current = Cache::get('minesweeper:private_rooms_enabled', true);
-        Cache::forever('minesweeper:private_rooms_enabled', !$current);
+        Cache::forever('minesweeper:private_rooms_enabled', ! $current);
 
         $label = $current ? 'disabled' : 'enabled';
+
         return redirect()->route('admin')->with('success', "Private rooms {$label}.");
     }
 
     public function toggleDeveloper(Request $request): RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             abort(403);
         }
 
         $request->validate(['player_id' => ['required', 'integer']]);
 
         $player = Player::findOrFail($request->input('player_id'));
-        $player->is_developer = !$player->is_developer;
+        $player->is_developer = ! $player->is_developer;
         $player->save();
 
         $label = $player->is_developer ? 'marked as a Developer' : 'no longer a Developer';
+
+        return redirect()->route('admin')->with('success', "{$player->username} {$label}.");
+    }
+
+    public function toggleBan(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $player->is_banned = ! $player->is_banned;
+        $player->save();
+
+        $label = $player->is_banned ? 'banned' : 'unbanned';
+
         return redirect()->route('admin')->with('success', "{$player->username} {$label}.");
     }
 
     public function resetPassword(Request $request): RedirectResponse
     {
-        if (!session(self::SESSION_KEY)) {
+        if (! session(self::SESSION_KEY)) {
             abort(403);
         }
 
         $request->validate(['player_id' => ['required', 'integer']]);
 
         $player = Player::findOrFail($request->input('player_id'));
-        $plain  = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+        $plain = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
         $player->password = Hash::make($plain);
         $player->save();
 

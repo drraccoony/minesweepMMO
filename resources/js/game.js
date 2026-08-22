@@ -815,7 +815,20 @@ async function apiPost(url, body = null) {
         opts.body = JSON.stringify(body);
     }
     const res = await fetch(url, opts);
-    return res.json();
+    const data = await res.json();
+    if (res.status === 403 && data?.reason === 'banned' && state.myPlayerId) {
+        handleBanned();
+    }
+    return data;
+}
+
+function handleBanned() {
+    localStorage.removeItem('minesweeper_player');
+    state.myPlayerId    = null;
+    state.myPlayerName  = null;
+    state.myPlayerColor = null;
+    showToast('🚫 This account has been banned.');
+    showOnboarding();
 }
 
 async function apiReveal(x, y) {
@@ -1991,7 +2004,9 @@ async function rejoinPlayer(username, password) {
     const data = await apiPost('/player/rejoin', { username: username.trim(), password: password.trim() });
 
     if (!data.ok) {
-        errorEl.textContent = 'Invalid username or password.';
+        errorEl.textContent = data.reason === 'banned'
+            ? 'This account has been banned.'
+            : 'Invalid username or password.';
         errorEl.classList.remove('hidden');
         return;
     }
@@ -2112,10 +2127,22 @@ function setupOnboarding() {
         showOnboarding('return');
     });
 
-    // Change color button in profile panel
-    document.getElementById('btn-change-color')?.addEventListener('click', () => {
+    // More settings link in profile panel
+    document.getElementById('btn-more-settings')?.addEventListener('click', () => {
         hideProfile();
+        openSettingsModal();
+    });
+
+    // Change color button in settings modal
+    document.getElementById('btn-change-color')?.addEventListener('click', () => {
+        closeSettingsModal();
         openColorModal();
+    });
+
+    // Change password button in settings modal
+    document.getElementById('btn-change-password')?.addEventListener('click', () => {
+        closeSettingsModal();
+        openPasswordModal();
     });
 
     // Minimap toggle in settings
@@ -2132,6 +2159,28 @@ function setupOnboarding() {
     // Click outside profile panel closes it
     document.addEventListener('click', () => hideProfile());
     document.getElementById('profile-panel').addEventListener('click', (e) => e.stopPropagation());
+}
+
+// ─── Settings modal ───────────────────────────────────────────────────────────
+
+function openSettingsModal() {
+    document.getElementById('settings-modal')?.classList.remove('hidden');
+}
+
+function closeSettingsModal() {
+    document.getElementById('settings-modal')?.classList.add('hidden');
+}
+
+function setupSettingsModal() {
+    document.getElementById('btn-settings-modal-close')?.addEventListener('click', closeSettingsModal);
+
+    document.getElementById('settings-modal')?.addEventListener('click', (e) => {
+        if (e.target === document.getElementById('settings-modal')) closeSettingsModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeSettingsModal();
+    });
 }
 
 // ─── Color modal ─────────────────────────────────────────────────────────────
@@ -2210,6 +2259,62 @@ function setupColorModal() {
         updatePlayerHUD();
         closeColorModal();
         showToast('🎨 Color updated!');
+    });
+}
+
+// ─── Password modal ───────────────────────────────────────────────────────────
+
+function openPasswordModal() {
+    const modal = document.getElementById('password-modal');
+    const errorEl = document.getElementById('password-modal-error');
+    if (!modal) return;
+
+    errorEl?.classList.add('hidden');
+    const newEl = document.getElementById('input-new-password');
+    if (newEl) newEl.value = '';
+
+    modal.classList.remove('hidden');
+    newEl?.focus();
+}
+
+function closePasswordModal() {
+    document.getElementById('password-modal')?.classList.add('hidden');
+}
+
+function setupPasswordModal() {
+    document.getElementById('btn-password-modal-close')?.addEventListener('click', closePasswordModal);
+
+    document.getElementById('password-modal')?.addEventListener('click', (e) => {
+        if (e.target === document.getElementById('password-modal')) closePasswordModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closePasswordModal();
+    });
+
+    document.getElementById('btn-password-modal-save')?.addEventListener('click', async () => {
+        const errorEl = document.getElementById('password-modal-error');
+        const newPassword = document.getElementById('input-new-password')?.value ?? '';
+        errorEl.classList.add('hidden');
+
+        if (newPassword.length < 4) {
+            errorEl.textContent = 'New password must be at least 4 characters.';
+            errorEl.classList.remove('hidden');
+            return;
+        }
+
+        const data = await apiPost('/player/password', { password: newPassword });
+
+        if (!data.ok) {
+            errorEl.textContent = data.message ?? 'Failed to save password.';
+            errorEl.classList.remove('hidden');
+            return;
+        }
+
+        const saved = loadPlayerLocal();
+        savePlayerLocal(saved?.username ?? state.myPlayerName ?? '', saved?.color ?? state.myPlayerColor ?? '', newPassword);
+        closePasswordModal();
+        showToast(data.emailed ? '🔒 Password updated! A confirmation email was sent.' : '🔒 Password updated!');
     });
 }
 
@@ -3041,7 +3146,9 @@ function setupCreateRoom() {
 resize();
 setupEcho();
 setupOnboarding();
+setupSettingsModal();
 setupColorModal();
+setupPasswordModal();
 setupPlayersModal();
 document.getElementById('btn-mutations-modal-close')?.addEventListener('click', hideMutationsModal);
 document.getElementById('hud-mutations')?.addEventListener('click', () => showMutationsModal(null));

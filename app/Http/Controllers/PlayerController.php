@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\PlayerColorChanged;
 use App\Events\PlayerJoined;
+use App\Mail\PasswordChangedMail;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Player;
 use App\Rules\NotProfane;
@@ -143,19 +144,54 @@ class PlayerController extends Controller
     }
 
     /**
+     * Set a custom password for the current player, replacing their generated one.
+     */
+    public function changePassword(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $request->validate([
+            'password' => ['required', 'string', 'min:4', 'max:72'],
+        ]);
+
+        $player = Player::find($playerId);
+        if (! $player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player'], 404);
+        }
+
+        $player->password = Hash::make($request->input('password'));
+        $player->save();
+
+        $emailed = false;
+        if ($player->email) {
+            Mail::to($player->email)->send(new PasswordChangedMail($player->username, $request->ip()));
+            $emailed = true;
+        }
+
+        return response()->json(['ok' => true, 'emailed' => $emailed]);
+    }
+
+    /**
      * Authenticate a returning player and restore their session.
      */
     public function rejoin(Request $request): JsonResponse
     {
         $request->validate([
             'username' => ['required', 'string'],
-            'password' => ['required', 'string', 'size:5'],
+            'password' => ['required', 'string', 'max:72'],
         ]);
 
         $player = Player::whereRaw('LOWER(username) = LOWER(?)', [$request->username])->first();
 
         if (! $player || ! Hash::check($request->password, $player->password)) {
             return response()->json(['ok' => false, 'reason' => 'invalid_credentials'], 401);
+        }
+
+        if ($player->is_banned) {
+            return response()->json(['ok' => false, 'reason' => 'banned'], 403);
         }
 
         $player->recordActivity($request);

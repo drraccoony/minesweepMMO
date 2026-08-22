@@ -7,42 +7,48 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [GameController::class, 'index']);
 Route::get('/game/state', [GameController::class, 'state']);
-Route::post('/game/reveal/{x}/{y}', [GameController::class, 'reveal'])->whereNumber(['x', 'y']);
-Route::post('/game/flag/{x}/{y}', [GameController::class, 'flag'])->whereNumber(['x', 'y']);
-Route::post('/game/chord/{x}/{y}', [GameController::class, 'chord'])->whereNumber(['x', 'y']);
-Route::post('/game/reset', [GameController::class, 'reset']);
-Route::post('/game/cursor', [GameController::class, 'cursor']);
+Route::middleware('banned')->group(function () {
+    Route::post('/game/reveal/{x}/{y}', [GameController::class, 'reveal'])->whereNumber(['x', 'y']);
+    Route::post('/game/flag/{x}/{y}', [GameController::class, 'flag'])->whereNumber(['x', 'y']);
+    Route::post('/game/chord/{x}/{y}', [GameController::class, 'chord'])->whereNumber(['x', 'y']);
+    Route::post('/game/reset', [GameController::class, 'reset']);
+    Route::post('/game/cursor', [GameController::class, 'cursor']);
+});
 Route::get('/game/players', [GameController::class, 'players']);
 
-Route::get('/player/{username}',       [PlayerController::class, 'profile'])->name('player.profile');
-Route::post('/player/join',            [PlayerController::class, 'join']);
-Route::post('/player/rejoin',          [PlayerController::class, 'rejoin']);
-Route::post('/player/color',           [PlayerController::class, 'changeColor']);
+Route::get('/player/{username}', [PlayerController::class, 'profile'])->name('player.profile');
+Route::post('/player/join', [PlayerController::class, 'join']);
+Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
+Route::post('/player/color', [PlayerController::class, 'changeColor'])->middleware('banned');
+Route::post('/player/password', [PlayerController::class, 'changePassword'])->middleware('banned');
 Route::post('/player/forgot-password', [PlayerController::class, 'forgotPassword']);
 
 // ─── Private rooms ────────────────────────────────────────────────────────────
-Route::post('/room',           [GameController::class, 'createRoom']);
-Route::get('/room/my-rooms',   [GameController::class, 'myRooms']);
+Route::post('/room', [GameController::class, 'createRoom'])->middleware('banned');
+Route::get('/room/my-rooms', [GameController::class, 'myRooms']);
 Route::prefix('room/{room}')
     ->where(['room' => '[a-z0-9]+'])
     ->group(function () {
-        Route::get('/',             [GameController::class, 'index'])->name('room.show');
-        Route::get('/state',        [GameController::class, 'state']);
-        Route::post('/reveal/{x}/{y}', [GameController::class, 'revealInRoom'])->whereNumber(['x', 'y']);
-        Route::post('/flag/{x}/{y}',   [GameController::class, 'flagInRoom'])->whereNumber(['x', 'y']);
-        Route::post('/chord/{x}/{y}',  [GameController::class, 'chordInRoom'])->whereNumber(['x', 'y']);
-        Route::post('/cursor',      [GameController::class, 'cursor']);
-        Route::get('/players',      [GameController::class, 'players']);
+        Route::get('/', [GameController::class, 'index'])->name('room.show');
+        Route::get('/state', [GameController::class, 'state']);
+        Route::middleware('banned')->group(function () {
+            Route::post('/reveal/{x}/{y}', [GameController::class, 'revealInRoom'])->whereNumber(['x', 'y']);
+            Route::post('/flag/{x}/{y}', [GameController::class, 'flagInRoom'])->whereNumber(['x', 'y']);
+            Route::post('/chord/{x}/{y}', [GameController::class, 'chordInRoom'])->whereNumber(['x', 'y']);
+            Route::post('/cursor', [GameController::class, 'cursor']);
+        });
+        Route::get('/players', [GameController::class, 'players']);
     });
 
-Route::get('/admin',                 [AdminController::class, 'index'])->name('admin');
-Route::post('/admin/login',          [AdminController::class, 'login'])->name('admin.login');
-Route::post('/admin/logout',         [AdminController::class, 'logout'])->name('admin.logout');
-Route::post('/admin/new-game',       [AdminController::class, 'newGame'])->name('admin.new-game');
+Route::get('/admin', [AdminController::class, 'index'])->name('admin');
+Route::post('/admin/login', [AdminController::class, 'login'])->name('admin.login');
+Route::post('/admin/logout', [AdminController::class, 'logout'])->name('admin.logout');
+Route::post('/admin/new-game', [AdminController::class, 'newGame'])->name('admin.new-game');
 Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.reset-password');
 Route::post('/admin/toggle-developer', [AdminController::class, 'toggleDeveloper'])->name('admin.toggle-developer');
-Route::post('/admin/toggle-chording',      [AdminController::class, 'toggleChording'])->name('admin.toggle-chording');
+Route::post('/admin/toggle-ban', [AdminController::class, 'toggleBan'])->name('admin.toggle-ban');
+Route::post('/admin/toggle-chording', [AdminController::class, 'toggleChording'])->name('admin.toggle-chording');
 Route::post('/admin/toggle-private-rooms', [AdminController::class, 'togglePrivateRooms'])->name('admin.toggle-private-rooms');
-Route::get('/admin/private-games',         [AdminController::class, 'privateGames'])->name('admin.private-games');
+Route::get('/admin/private-games', [AdminController::class, 'privateGames'])->name('admin.private-games');
 Route::post('/admin/private-games/{room}/delete', [AdminController::class, 'deleteRoom'])->name('admin.delete-room')
     ->where('room', '[a-z0-9]+');

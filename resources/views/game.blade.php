@@ -63,7 +63,7 @@
             {{-- Private room indicator — shown when on a private room URL --}}
             @if(!empty($roomSlug))
             <span class="text-xs bg-slate-700 text-slate-300 px-2 py-0.5 rounded-full shrink-0 select-none">
-                🔒 Private Room
+                <i class="fa-solid fa-lock"></i> Private Room
             </span>
             @endif
             {{-- Create private game button — hidden until player is logged in; not shown inside a room --}}
@@ -71,32 +71,26 @@
             <button id="btn-create-room"
                 class="hidden w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
                 title="Create private game">
-                🔒
+                <i class="fa-solid fa-lock"></i>
             </button>
             @endif
             {{-- Territory heatmap toggle --}}
             <button id="btn-heatmap"
                 class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
                 title="Territory heatmap">
-                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none"
-                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="7" height="7" rx="1"/>
-                    <rect x="14" y="3" width="7" height="7" rx="1"/>
-                    <rect x="3" y="14" width="7" height="7" rx="1"/>
-                    <rect x="14" y="14" width="7" height="7" rx="1"/>
-                </svg>
+                <i class="fa-solid fa-table-cells"></i>
             </button>
             {{-- Players button --}}
             <button id="btn-players"
                 class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
                 title="Active players">
-                👥
+                <i class="fa-solid fa-users"></i>
             </button>
             {{-- Help button --}}
             <button id="btn-help"
                 class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm font-bold"
                 title="How to play">
-                ?
+                <i class="fa-solid fa-question"></i>
             </button>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
@@ -386,9 +380,9 @@
             </div>
         </a>
         <div class="bg-slate-900 rounded-lg p-3 mb-4">
-            <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your 5-digit password</p>
+            <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Your password</p>
             <div class="flex items-center justify-between gap-2">
-                <p id="profile-password" class="font-mono text-2xl tracking-[0.3em] text-emerald-400 font-bold"></p>
+                <p id="profile-password" class="font-mono text-2xl tracking-widest text-emerald-400 font-bold truncate"></p>
                 <button id="btn-copy-password"
                     class="shrink-0 px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-slate-300 text-xs transition"
                     title="Copy password">
@@ -420,12 +414,12 @@
                     </div>
                 </div>
             </label>
-        </div>
-        <div class="flex gap-2  mb-2">
-            <button id="btn-change-color"
-                class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition">
-                Color
+            <button id="btn-more-settings" type="button"
+                class="text-xs text-slate-400 hover:text-slate-200 underline underline-offset-2 transition mt-2">
+                More settings →
             </button>
+        </div>
+        <div class="flex gap-2 mb-2">
             <a class="w-full py-1.5 text-center rounded-lg bg-yellow-400 hover:bg-yellow-200 text-slate-800 text-sm transition"
                 href="https://ko-fi.com/drraccoon" target="_blank">
                 Donate
@@ -433,13 +427,39 @@
         </div>
         <a href="https://t.me/minesweep_online" target="_blank" rel="noopener noreferrer"
             class="flex items-center justify-center gap-1.5 w-full py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm transition mb-2">
-            <span aria-hidden="true">💬</span> Telegram Group Chat
+            <i class="fa-brands fa-telegram"></i> Telegram Group Chat
         </a>
         <button id="btn-switch-account"
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
             Switch Account
         </button>
 
+    </div>
+
+    {{-- ─── Settings modal ─────────────────────────────────────────────────────── --}}
+    <div id="settings-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-xl font-bold text-white">Settings</h2>
+                <button id="btn-settings-modal-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+            <div class="space-y-2">
+                <button id="btn-change-color"
+                    class="w-full py-2.5 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm transition flex items-center justify-between">
+                    <span>Color</span>
+                    <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
+                </button>
+                <button id="btn-change-password"
+                    class="w-full py-2.5 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm transition flex items-center justify-between">
+                    <span>Password</span>
+                    <i class="fa-solid fa-chevron-right text-xs text-slate-500"></i>
+                </button>
+            </div>
+        </div>
     </div>
 
     {{-- ─── Color modal ────────────────────────────────────────────────────────── --}}
@@ -460,6 +480,33 @@
             <button id="btn-color-modal-save"
                 class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
                 Save Color
+            </button>
+        </div>
+    </div>
+
+    {{-- ─── Password modal ─────────────────────────────────────────────────────── --}}
+    <div id="password-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-xl font-bold text-white">Change Password</h2>
+                <button id="btn-password-modal-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+            <div class="space-y-3 mb-5">
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">New password</label>
+                    <input id="input-new-password" type="password" maxlength="72" autocomplete="new-password"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
+                    <p class="text-xs text-slate-600 mt-1">At least 4 characters. If you have an email on file, we'll send a confirmation.</p>
+                </div>
+            </div>
+            <p id="password-modal-error" class="hidden text-sm text-red-400 mb-3"></p>
+            <button id="btn-password-modal-save"
+                class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
+                Save Password
             </button>
         </div>
     </div>
@@ -688,10 +735,10 @@
                         class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-400 transition">
                 </div>
                 <div>
-                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">5-Digit Password</label>
-                    <input id="input-return-password" type="text" maxlength="5" placeholder="00000"
-                        autocomplete="off" inputmode="numeric"
-                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono tracking-widest focus:outline-none focus:border-emerald-400 transition">
+                    <label class="block text-xs text-slate-400 mb-1 uppercase tracking-wide">Password</label>
+                    <input id="input-return-password" type="password" maxlength="72" placeholder="Your password"
+                        autocomplete="current-password"
+                        class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm font-mono focus:outline-none focus:border-emerald-400 transition">
                 </div>
                 <p id="rejoin-error" class="text-red-400 text-sm hidden"></p>
                 <button id="btn-rejoin"

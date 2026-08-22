@@ -199,6 +199,8 @@
                                    focus:outline-none focus:ring-2 focus:ring-emerald-500">
                         <option value="joined">Sort: Joined</option>
                         <option value="score">Sort: Score</option>
+                        <option value="lifetime_score">Sort: Lifetime Score</option>
+                        <option value="rounds">Sort: Rounds</option>
                         <option value="active">Sort: Last Active</option>
                     </select>
                 </div>
@@ -215,7 +217,8 @@
                                 <th class="pb-2 pr-3 w-32">Username</th>
                                 <th class="pb-2 pr-3 text-right">Score</th>
                                 <th class="pb-2 pr-3 text-right">Flags</th>
-                                <th class="pb-2"></th>
+                                <th class="pb-2 pr-3 text-right">Rounds</th>
+                                <th class="pb-2 w-px whitespace-nowrap"></th>
                             </tr>
                         </thead>
                         <tbody id="player-tbody" class="divide-y divide-slate-700/60">
@@ -223,6 +226,8 @@
                                 <tr class="group hover:bg-slate-700/30 player-row"
                                     data-joined="{{ $player->created_at->timestamp }}"
                                     data-score="{{ $player->score }}"
+                                    data-lifetime-score="{{ $player->lifetime_score }}"
+                                    data-rounds="{{ $player->games_played }}"
                                     data-last-active="{{ $player->last_active_at ? $player->last_active_at->timestamp : '' }}"
                                     data-info-row="player-info-{{ $player->id }}">
                                     <td class="py-2 pr-3">
@@ -241,15 +246,25 @@
                                                 DEV
                                             </span>
                                             @endif
+                                            @if ($player->is_banned)
+                                            <span title="Banned"
+                                                  class="shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-700 text-white">
+                                                BANNED
+                                            </span>
+                                            @endif
                                         </div>
                                         <div class="text-xs text-slate-500 mt-0.5">joined {{ $player->created_at->diffForHumans() }}</div>
                                         @if ($player->last_active_at)
                                         <div class="text-xs text-slate-500/70">active {{ $player->last_active_at->diffForHumans() }}</div>
                                         @endif
                                     </td>
-                                    <td class="py-2 pr-3 text-right tabular-nums text-emerald-400 font-mono">{{ number_format($player->score) }}</td>
+                                    <td class="py-2 pr-3 text-right tabular-nums font-mono">
+                                        <div class="text-emerald-400">{{ number_format($player->score) }}</div>
+                                        <div class="text-xs text-slate-500">{{ number_format($player->lifetime_score) }} lifetime</div>
+                                    </td>
                                     <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ $flagCounts[$player->id] ?? 0 }}</td>
-                                    <td class="py-2">
+                                    <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ number_format($player->games_played) }}</td>
+                                    <td class="py-2 w-px whitespace-nowrap">
                                         <div class="flex items-center gap-1.5 justify-end">
                                             <button type="button"
                                                     class="btn-toggle-info px-2 py-0.5 rounded text-xs bg-slate-600 hover:bg-slate-500
@@ -257,33 +272,54 @@
                                                     data-target="player-info-{{ $player->id }}">
                                                 Info
                                             </button>
-                                            <form method="POST" action="{{ route('admin.toggle-developer') }}">
-                                                @csrf
-                                                <input type="hidden" name="player_id" value="{{ $player->id }}">
-                                                <button type="submit"
-                                                        class="px-2 py-0.5 rounded text-xs font-semibold transition
-                                                               {{ $player->is_developer
-                                                                   ? 'bg-violet-700 hover:bg-violet-600 active:bg-violet-800 text-white'
-                                                                   : 'bg-slate-600 hover:bg-slate-500 active:bg-slate-700 text-white' }}">
-                                                    {{ $player->is_developer ? 'Unmark Dev' : 'Mark Dev' }}
-                                                </button>
-                                            </form>
-                                            <form method="POST" action="{{ route('admin.reset-password') }}"
-                                                  onsubmit="return confirm('Reset password for {{ addslashes($player->username) }}?')">
-                                                @csrf
-                                                <input type="hidden" name="player_id" value="{{ $player->id }}">
-                                                <button type="submit"
-                                                        class="px-2 py-0.5 rounded text-xs bg-amber-700 hover:bg-amber-600
-                                                               active:bg-amber-800 text-white font-semibold transition">
-                                                    Reset pw
-                                                </button>
-                                            </form>
+                                            <button type="button"
+                                                    class="btn-manage-toggle px-2 py-0.5 rounded text-xs bg-slate-600 hover:bg-slate-500
+                                                           active:bg-slate-700 text-white font-semibold transition inline-flex items-center gap-1"
+                                                    data-menu="player-menu-{{ $player->id }}">
+                                                Manage
+                                                <svg class="w-3 h-3" viewBox="0 0 20 20" fill="currentColor">
+                                                    <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.24 4.5a.75.75 0 01-1.08 0l-4.24-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+                                                </svg>
+                                            </button>
+                                            <div id="player-menu-{{ $player->id }}"
+                                                 class="player-manage-menu hidden fixed z-30 w-44 rounded-lg border border-slate-600 bg-slate-800 shadow-xl py-1">
+                                                <form method="POST" action="{{ route('admin.toggle-developer') }}">
+                                                    @csrf
+                                                    <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                                    <button type="submit"
+                                                            class="w-full text-left px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700 transition">
+                                                        {{ $player->is_developer ? 'Unmark Dev' : 'Mark Dev' }}
+                                                    </button>
+                                                </form>
+                                                <form method="POST" action="{{ route('admin.reset-password') }}"
+                                                      onsubmit="return confirm('Reset password for {{ addslashes($player->username) }}?')">
+                                                    @csrf
+                                                    <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                                    <button type="submit"
+                                                            class="w-full text-left px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700 transition">
+                                                        Reset Password
+                                                    </button>
+                                                </form>
+                                                <div class="my-1 border-t border-slate-700"></div>
+                                                <form method="POST" action="{{ route('admin.toggle-ban') }}"
+                                                      onsubmit="return {{ $player->is_banned ? 'true' : "confirm('Ban ".addslashes($player->username)."? They will be unable to join or play.')" }}">
+                                                    @csrf
+                                                    <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                                    <button type="submit"
+                                                            class="w-full text-left px-3 py-1.5 text-xs font-semibold transition
+                                                                   {{ $player->is_banned
+                                                                       ? 'text-slate-200 hover:bg-slate-700'
+                                                                       : 'text-red-400 hover:bg-red-900/40' }}">
+                                                        {{ $player->is_banned ? 'Unban' : 'Ban' }}
+                                                    </button>
+                                                </form>
+                                            </div>
                                         </div>
                                     </td>
                                 </tr>
                                 <tr id="player-info-{{ $player->id }}" class="hidden player-info-row">
                                     <td></td>
-                                    <td colspan="4" class="pb-2 pr-3">
+                                    <td colspan="5" class="pb-2 pr-3">
                                         <div class="bg-slate-900 rounded-lg px-3 py-2 text-xs text-slate-400 space-y-1">
                                             <p><span class="text-slate-500">Last known IP:</span>
                                                 <span class="font-mono text-slate-300">{{ $player->last_ip ?? '—' }}</span></p>
@@ -361,6 +397,12 @@
                 if (sortVal === 'score') {
                     return parseInt(b.dataset.score, 10) - parseInt(a.dataset.score, 10);
                 }
+                if (sortVal === 'lifetime_score') {
+                    return parseInt(b.dataset.lifetimeScore, 10) - parseInt(a.dataset.lifetimeScore, 10);
+                }
+                if (sortVal === 'rounds') {
+                    return parseInt(b.dataset.rounds, 10) - parseInt(a.dataset.rounds, 10);
+                }
                 if (sortVal === 'active') {
                     const ta = parseInt(a.dataset.lastActive, 10) || 0;
                     const tb = parseInt(b.dataset.lastActive, 10) || 0;
@@ -394,6 +436,39 @@
                 if (target) target.classList.toggle('hidden');
             });
         });
+    })();
+
+    (function () {
+        let openMenu = null;
+
+        function closeMenu() {
+            if (openMenu) {
+                openMenu.classList.add('hidden');
+                openMenu = null;
+            }
+        }
+
+        document.querySelectorAll('.btn-manage-toggle').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const menu = document.getElementById(btn.dataset.menu);
+                if (!menu) return;
+                if (menu === openMenu) {
+                    closeMenu();
+                    return;
+                }
+                closeMenu();
+                const rect = btn.getBoundingClientRect();
+                menu.style.top   = `${rect.bottom + 4}px`;
+                menu.style.right = `${window.innerWidth - rect.right}px`;
+                menu.classList.remove('hidden');
+                openMenu = menu;
+            });
+        });
+
+        document.addEventListener('click', closeMenu);
+        window.addEventListener('scroll', closeMenu, true);
+        window.addEventListener('resize', closeMenu);
     })();
 </script>
 @endpush
