@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="description" content="A large multiplayer online Minesweeper. Join others and sweep the board together!">
-    <title>MinesweeperMMO</title>
+    <title>Minesweep Online</title>
 
     {{-- PWA --}}
     <link rel="manifest" href="/manifest.json">
@@ -13,11 +13,11 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="MinesweeperMMO">
+    <meta name="apple-mobile-web-app-title" content="Minesweep Online">
     <link rel="apple-touch-icon" href="/images/icons/icon-192.png">
 
     {{-- OpenGraph / Social --}}
-    <meta property="og:title" content="MinesweeperMMO">
+    <meta property="og:title" content="Minesweep Online">
     <meta property="og:description" content="A large multiplayer online Minesweeper. Join others and sweep the board together!">
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ url('/') }}">
@@ -28,7 +28,7 @@
 
     {{-- Twitter / X card --}}
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="MinesweeperMMO">
+    <meta name="twitter:title" content="Minesweep Online">
     <meta name="twitter:description" content="A large multiplayer online Minesweeper. Join others and sweep the board together!">
     <meta name="twitter:image" content="{{ asset('images/thumb2.png') }}">
     <meta property="twitter:url" content="{{ url('/') }}">
@@ -774,7 +774,7 @@
 
             {{-- Header --}}
             <div class="px-6 pt-6 pb-4">
-                <h2 class="text-2xl font-bold text-white mb-1">Join MinesweeperMMO</h2>
+                <h2 class="text-2xl font-bold text-white mb-1">Join Minesweep Online</h2>
                 <p class="text-slate-400 text-sm">Play together on a massive shared board</p>
             </div>
 
@@ -872,18 +872,19 @@
                     class="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold transition">
                     <i class="fa-brands fa-telegram"></i> Join us on Telegram
                 </a>
-                <a href="{{ route('privacy') }}"
-                    class="block text-center text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
-                    Privacy Policy
-                </a>
             </div>
 
             {{-- Spectate link --}}
-            <div class="px-6 pb-6 text-center">
+            <div class="px-6 pb-6 flex items-center justify-center gap-2 text-center">
                 <button id="btn-spectate"
-                    class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
-                    Just spectate
+                    class="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-300 transition">
+                    <i class="fa-solid fa-eye"></i> <span class="underline underline-offset-2">Just spectate</span>
                 </button>
+                <span class="text-xs text-slate-700">·</span>
+                <a href="{{ route('privacy') }}"
+                    class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+                    Privacy Policy
+                </a>
             </div>
 
         </div>
