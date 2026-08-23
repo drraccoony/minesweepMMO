@@ -4,6 +4,7 @@ use App\Http\Controllers\AdminController;
 use App\Http\Controllers\BoardPreviewController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\PlayerController;
+use App\Http\Controllers\SignageController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [GameController::class, 'index']);
@@ -11,6 +12,7 @@ Route::view('/privacy', 'privacy')->name('privacy');
 Route::get('/preview/{token}', [BoardPreviewController::class, 'show'])
     ->where('token', '[a-z0-9]+')
     ->name('board.preview');
+Route::get('/signage', [SignageController::class, 'show'])->name('signage');
 Route::get('/game/state', [GameController::class, 'state']);
 Route::middleware('banned')->group(function () {
     Route::post('/game/reveal/{x}/{y}', [GameController::class, 'reveal'])->whereNumber(['x', 'y'])->middleware('board-lock');
@@ -73,3 +75,5 @@ Route::post('/admin/previous-games/{game}/preview', [AdminController::class, 'cr
 Route::get('/admin/private-games', [AdminController::class, 'privateGames'])->name('admin.private-games');
 Route::post('/admin/private-games/{room}/delete', [AdminController::class, 'deleteRoom'])->name('admin.delete-room')
     ->where('room', '[a-z0-9]+');
+
+Route::get('/admin/reverb-status', [AdminController::class, 'reverbStatus'])->name('admin.reverb-status');

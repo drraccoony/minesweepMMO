@@ -105,6 +105,15 @@
         </div>
     </div>
 
+    {{-- Connection status banner — shown when the live-update connection drops --}}
+    <div id="connection-banner"
+         class="hidden fixed inset-x-0 z-20 flex items-center justify-center gap-2 px-4 py-1.5
+                bg-amber-900/95 border-b border-amber-700 text-amber-100 text-xs sm:text-sm text-center"
+         style="top: 48px;">
+        <i class="fa-solid fa-triangle-exclamation shrink-0"></i>
+        <span>Having trouble connecting to live updates. The board may be out of date. Reconnecting…</span>
+    </div>
+
     {{-- Action feed — top-left, below HUD --}}
     <div id="action-feed"
          class="feed fixed left-4 z-10 flex flex-col gap-1 pointer-events-none"

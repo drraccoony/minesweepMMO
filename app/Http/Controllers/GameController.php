@@ -932,7 +932,8 @@ class GameController extends Controller
         // ── Public game ───────────────────────────────────────────────────────
 
         // Top 5 by current-game score
-        $top5 = Player::orderByDesc('score')
+        $top5 = Player::where('is_banned', false)
+            ->orderByDesc('score')
             ->limit(5)
             ->select(['id', 'username', 'color', 'is_developer', 'score'])
             ->get()
@@ -955,6 +956,7 @@ class GameController extends Controller
 
         // Recently active public-game players only
         $players = Player::where('last_active_at', '>=', now()->subSeconds($ttl))
+            ->where('is_banned', false)
             ->whereNull('current_board_id')
             ->select(['id', 'username', 'color', 'is_developer', 'score', 'cursor_x', 'cursor_y'])
             ->orderByDesc('score')

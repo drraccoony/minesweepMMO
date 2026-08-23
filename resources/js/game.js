@@ -1302,6 +1302,45 @@ async function loadState() {
     document.getElementById('btn-join-from-spectate')?.classList.add('hidden');
 }
 
+// ─── Connection status ────────────────────────────────────────────────────────
+
+/**
+ * Shows a persistent, friendly banner if the Reverb WebSocket connection
+ * can't be established/maintained — e.g. the Reverb server is down. Unlike
+ * showToast(), this doesn't auto-hide on a timer; it only clears once the
+ * connection actually recovers, since an outage can outlast a toast.
+ */
+function setupConnectionMonitor() {
+    const banner = document.getElementById('connection-banner');
+    const pusherConnection = window.Echo?.connector?.pusher?.connection;
+    if (!banner || !pusherConnection) return;
+
+    let pendingShow = null;
+
+    pusherConnection.bind('state_change', (states) => {
+        if (states.current === 'connected') {
+            if (pendingShow) {
+                clearTimeout(pendingShow);
+                pendingShow = null;
+            }
+            banner.classList.add('hidden');
+            return;
+        }
+
+        if (states.current === 'unavailable' || states.current === 'failed') {
+            // Wait a few seconds before showing anything — a brief blip
+            // during the very first handshake shouldn't flash the banner.
+            if (!pendingShow && banner.classList.contains('hidden')) {
+                pendingShow = setTimeout(() => {
+                    banner.classList.remove('hidden');
+                    pendingShow = null;
+                }, 4000);
+            }
+        }
+        // 'connecting' / 'disconnected' mid-retry: leave the banner as-is.
+    });
+}
+
 // ─── WebSocket listeners ─────────────────────────────────────────────────────
 
 function setupEcho() {
@@ -3661,6 +3700,7 @@ function setupCreateRoom() {
 
 resize();
 setupEcho();
+setupConnectionMonitor();
 setupOnboarding();
 setupSettingsModal();
 setupAnnouncementModal();

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
+use Pusher\Pusher;
 
 class AdminController extends Controller
 {
@@ -382,5 +383,50 @@ class AdminController extends Controller
         });
 
         return redirect()->route('admin.private-games')->with('success', "Room {$room} deleted.");
+    }
+
+    public function reverbStatus(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        $config = config('broadcasting.connections.reverb');
+        $connection = [
+            'host' => $config['options']['host'] ?: '127.0.0.1',
+            'port' => $config['options']['port'],
+            'scheme' => $config['options']['scheme'],
+        ];
+
+        $channels = [];
+        $totalSubscriptions = 0;
+        $error = null;
+
+        try {
+            $pusher = new Pusher($config['key'], $config['secret'], $config['app_id'], [
+                'host' => $connection['host'],
+                'port' => $connection['port'],
+                'scheme' => $connection['scheme'],
+                'useTLS' => $config['options']['useTLS'] ?? false,
+                'timeout' => 3,
+            ]);
+
+            $result = $pusher->getChannels(['info' => 'subscription_count']);
+            foreach ($result->channels as $name => $info) {
+                $count = $info->subscription_count ?? 0;
+                $channels[] = ['name' => $name, 'subscriptions' => $count];
+                $totalSubscriptions += $count;
+            }
+            usort($channels, fn ($a, $b) => $b['subscriptions'] <=> $a['subscriptions']);
+        } catch (\Throwable $e) {
+            $error = $e->getMessage();
+        }
+
+        return view('admin-reverb-status', [
+            'connection' => $connection,
+            'channels' => $channels,
+            'totalSubscriptions' => $totalSubscriptions,
+            'error' => $error,
+        ]);
     }
 }

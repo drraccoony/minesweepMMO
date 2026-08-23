@@ -99,6 +99,27 @@
                 <p class="text-sm text-slate-400">Manage player-created private rooms.</p>
                 <p class="text-xs text-slate-500 mt-2 font-mono">{{ number_format($summary['private_rooms_count']) }} rooms</p>
             </a>
+
+            <a href="{{ route('signage') }}" target="_blank"
+               class="group bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl transition
+                      hover:border-fuchsia-600/60 hover:bg-slate-800/80">
+                <div class="flex items-center gap-2 mb-1">
+                    <i class="fa-solid fa-tv text-fuchsia-400"></i>
+                    <h2 class="text-base font-semibold text-slate-100 group-hover:text-white transition">Digital Signage</h2>
+                </div>
+                <p class="text-sm text-slate-400">Full-screen live board with a join QR code, for kiosk displays.</p>
+                <p class="text-xs text-slate-500 mt-2">No login required — safe to load on any screen.</p>
+            </a>
+
+            <a href="{{ route('admin.reverb-status') }}"
+               class="group bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl transition
+                      hover:border-cyan-600/60 hover:bg-slate-800/80">
+                <div class="flex items-center gap-2 mb-1">
+                    <i class="fa-solid fa-tower-broadcast text-cyan-400"></i>
+                    <h2 class="text-base font-semibold text-slate-100 group-hover:text-white transition">Reverb Status</h2>
+                </div>
+                <p class="text-sm text-slate-400">Live WebSocket channel and subscription counts.</p>
+            </a>
         </div>
     @endif
 
