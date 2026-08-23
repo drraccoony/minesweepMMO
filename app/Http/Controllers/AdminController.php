@@ -21,27 +21,22 @@ class AdminController extends Controller
     public function index(): View
     {
         $authed = session(self::SESSION_KEY, false);
-        $players = collect();
-        $flagCounts = [];
+
+        $summary = [];
         if ($authed) {
-            $players = Player::orderBy('created_at', 'desc')->get();
             $board = GameBoard::current();
-            foreach ($board->flagged ?? [] as $entry) {
-                if (is_array($entry) && isset($entry[1])) {
-                    $flagCounts[$entry[1]] = ($flagCounts[$entry[1]] ?? 0) + 1;
-                }
-            }
+            $summary = [
+                'board' => $board,
+                'players_count' => Player::count(),
+                'private_rooms_count' => GameBoard::whereNotNull('slug')->count(),
+                'previous_games_count' => GameBoard::whereNull('slug')->where('is_current', false)->count(),
+                'announcement_active' => Cache::has('minesweeper:announcement'),
+            ];
         }
 
         return view('admin', [
             'authed' => $authed,
-            'players' => $players,
-            'flagCounts' => $flagCounts,
-            'chordingEnabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
-            'privateRoomsEnabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
-            'activeMutations' => $authed ? (GameBoard::current()->mutations ?? []) : [],
-            'announcement' => Cache::get('minesweeper:announcement'),
-            'timezones' => \DateTimeZone::listIdentifiers(),
+            'summary' => $summary,
         ]);
     }
 
@@ -64,6 +59,17 @@ class AdminController extends Controller
         $request->session()->forget(self::SESSION_KEY);
 
         return redirect()->route('admin');
+    }
+
+    public function newGameForm(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        return view('admin-new-game', [
+            'activeMutations' => GameBoard::current()->mutations ?? [],
+        ]);
     }
 
     public function newGame(Request $request): RedirectResponse
@@ -111,8 +117,20 @@ class AdminController extends Controller
 
         broadcast(new GameReset($board->width, $board->height, $board->mine_count, 'game', $board->mutations ?? []));
 
-        return redirect()->route('admin')->with('success',
+        return redirect()->route('admin.new-game')->with('success',
             "New {$width}×{$height} game created with {$mineCount} mines.");
+    }
+
+    public function settings(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        return view('admin-settings', [
+            'chordingEnabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+            'privateRoomsEnabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
+        ]);
     }
 
     public function toggleChording(Request $request): RedirectResponse
@@ -126,7 +144,197 @@ class AdminController extends Controller
 
         $label = $current ? 'disabled' : 'enabled';
 
-        return redirect()->route('admin')->with('success', "Chording {$label}.");
+        return redirect()->route('admin.settings')->with('success', "Chording {$label}.");
+    }
+
+    public function togglePrivateRooms(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $current = Cache::get('minesweeper:private_rooms_enabled', true);
+        Cache::forever('minesweeper:private_rooms_enabled', ! $current);
+
+        $label = $current ? 'disabled' : 'enabled';
+
+        return redirect()->route('admin.settings')->with('success', "Private rooms {$label}.");
+    }
+
+    public function announcementForm(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        return view('admin-announcement', [
+            'announcement' => Cache::get('minesweeper:announcement'),
+            'timezones' => \DateTimeZone::listIdentifiers(),
+        ]);
+    }
+
+    public function updateAnnouncement(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:100'],
+            'body' => ['required', 'string', 'max:2000'],
+            'target_date' => ['required', 'date_format:Y-m-d'],
+            'target_time' => ['required', 'date_format:H:i'],
+            'timezone' => ['required', 'timezone'],
+            'lock_board' => ['nullable', 'boolean'],
+        ]);
+
+        $targetAt = Carbon::createFromFormat(
+            'Y-m-d H:i',
+            "{$data['target_date']} {$data['target_time']}",
+            $data['timezone']
+        )->setTimezone('UTC');
+
+        Cache::forever('minesweeper:announcement', [
+            'title' => $data['title'],
+            'body' => $data['body'],
+            'target_at' => $targetAt->toIso8601String(),
+            'timezone' => $data['timezone'],
+            'lock_board' => (bool) ($data['lock_board'] ?? false),
+        ]);
+
+        return redirect()->route('admin.announcement')->with('success', 'Announcement saved.');
+    }
+
+    public function clearAnnouncement(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        Cache::forget('minesweeper:announcement');
+
+        return redirect()->route('admin.announcement')->with('success', 'Announcement cleared.');
+    }
+
+    public function players(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        $players = Player::orderBy('created_at', 'desc')->get();
+        $flagCounts = [];
+        $board = GameBoard::current();
+        foreach ($board->flagged ?? [] as $entry) {
+            if (is_array($entry) && isset($entry[1])) {
+                $flagCounts[$entry[1]] = ($flagCounts[$entry[1]] ?? 0) + 1;
+            }
+        }
+
+        return view('admin-players', [
+            'players' => $players,
+            'flagCounts' => $flagCounts,
+        ]);
+    }
+
+    public function toggleDeveloper(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $player->is_developer = ! $player->is_developer;
+        $player->save();
+
+        $label = $player->is_developer ? 'marked as a Developer' : 'no longer a Developer';
+
+        return redirect()->route('admin.players')->with('success', "{$player->username} {$label}.");
+    }
+
+    public function toggleBan(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $player->is_banned = ! $player->is_banned;
+        $player->save();
+
+        $label = $player->is_banned ? 'banned' : 'unbanned';
+
+        return redirect()->route('admin.players')->with('success', "{$player->username} {$label}.");
+    }
+
+    public function resetPassword(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $plain = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
+        $player->password = Hash::make($plain);
+        $player->save();
+
+        return redirect()->route('admin.players')->with('reset_info', [
+            'username' => $player->username,
+            'password' => $plain,
+        ]);
+    }
+
+    public function previousGames(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        $games = GameBoard::whereNull('slug')
+            ->where('is_current', false)
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(function (GameBoard $board) {
+                $playerCount = BoardScore::where('board_id', $board->id)->count();
+                $topScore = BoardScore::where('board_id', $board->id)
+                    ->orderByDesc('score')
+                    ->with('player')
+                    ->first();
+
+                return (object) [
+                    'id' => $board->id,
+                    'width' => $board->width,
+                    'height' => $board->height,
+                    'mine_count' => $board->mine_count,
+                    'status' => $board->status,
+                    'mutations' => $board->mutations ?? [],
+                    'created_at' => $board->created_at,
+                    'player_count' => $playerCount,
+                    'top_score' => $topScore?->score ?? 0,
+                    'top_player' => $topScore?->player,
+                    'preview_url' => $board->preview_slug ? route('board.preview', ['token' => $board->preview_slug]) : null,
+                ];
+            });
+
+        return view('admin-previous-games', ['games' => $games]);
+    }
+
+    public function createPreviewLink(Request $request, int $game): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $board = GameBoard::findOrFail($game);
+        $board->ensurePreviewSlug();
+
+        return redirect()->route('admin.previous-games')->with('success', 'Preview link created.');
     }
 
     public function privateGames(Request $request): View|RedirectResponse
@@ -174,115 +382,5 @@ class AdminController extends Controller
         });
 
         return redirect()->route('admin.private-games')->with('success', "Room {$room} deleted.");
-    }
-
-    public function togglePrivateRooms(Request $request): RedirectResponse
-    {
-        if (! session(self::SESSION_KEY)) {
-            abort(403);
-        }
-
-        $current = Cache::get('minesweeper:private_rooms_enabled', true);
-        Cache::forever('minesweeper:private_rooms_enabled', ! $current);
-
-        $label = $current ? 'disabled' : 'enabled';
-
-        return redirect()->route('admin')->with('success', "Private rooms {$label}.");
-    }
-
-    public function updateAnnouncement(Request $request): RedirectResponse
-    {
-        if (! session(self::SESSION_KEY)) {
-            abort(403);
-        }
-
-        $data = $request->validate([
-            'title' => ['required', 'string', 'max:100'],
-            'body' => ['required', 'string', 'max:2000'],
-            'target_date' => ['required', 'date_format:Y-m-d'],
-            'target_time' => ['required', 'date_format:H:i'],
-            'timezone' => ['required', 'timezone'],
-            'lock_board' => ['nullable', 'boolean'],
-        ]);
-
-        $targetAt = Carbon::createFromFormat(
-            'Y-m-d H:i',
-            "{$data['target_date']} {$data['target_time']}",
-            $data['timezone']
-        )->setTimezone('UTC');
-
-        Cache::forever('minesweeper:announcement', [
-            'title' => $data['title'],
-            'body' => $data['body'],
-            'target_at' => $targetAt->toIso8601String(),
-            'timezone' => $data['timezone'],
-            'lock_board' => (bool) ($data['lock_board'] ?? false),
-        ]);
-
-        return redirect()->route('admin')->with('success', 'Announcement saved.');
-    }
-
-    public function clearAnnouncement(Request $request): RedirectResponse
-    {
-        if (! session(self::SESSION_KEY)) {
-            abort(403);
-        }
-
-        Cache::forget('minesweeper:announcement');
-
-        return redirect()->route('admin')->with('success', 'Announcement cleared.');
-    }
-
-    public function toggleDeveloper(Request $request): RedirectResponse
-    {
-        if (! session(self::SESSION_KEY)) {
-            abort(403);
-        }
-
-        $request->validate(['player_id' => ['required', 'integer']]);
-
-        $player = Player::findOrFail($request->input('player_id'));
-        $player->is_developer = ! $player->is_developer;
-        $player->save();
-
-        $label = $player->is_developer ? 'marked as a Developer' : 'no longer a Developer';
-
-        return redirect()->route('admin')->with('success', "{$player->username} {$label}.");
-    }
-
-    public function toggleBan(Request $request): RedirectResponse
-    {
-        if (! session(self::SESSION_KEY)) {
-            abort(403);
-        }
-
-        $request->validate(['player_id' => ['required', 'integer']]);
-
-        $player = Player::findOrFail($request->input('player_id'));
-        $player->is_banned = ! $player->is_banned;
-        $player->save();
-
-        $label = $player->is_banned ? 'banned' : 'unbanned';
-
-        return redirect()->route('admin')->with('success', "{$player->username} {$label}.");
-    }
-
-    public function resetPassword(Request $request): RedirectResponse
-    {
-        if (! session(self::SESSION_KEY)) {
-            abort(403);
-        }
-
-        $request->validate(['player_id' => ['required', 'integer']]);
-
-        $player = Player::findOrFail($request->input('player_id'));
-        $plain = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT);
-        $player->password = Hash::make($plain);
-        $player->save();
-
-        return redirect()->route('admin')->with('reset_info', [
-            'username' => $player->username,
-            'password' => $plain,
-        ]);
     }
 }

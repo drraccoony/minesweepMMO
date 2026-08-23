@@ -6,12 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'owner_id'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'preview_slug', 'owner_id'];
 
     protected $casts = [
-        'mines'     => 'array',   // [idx, ...]
-        'revealed'  => 'array',   // [[idx, count], ...]
-        'flagged'   => 'array',   // [[idx, player_id], ...]
+        'mines' => 'array',   // [idx, ...]
+        'revealed' => 'array',   // [[idx, count], ...]
+        'flagged' => 'array',   // [[idx, player_id], ...]
         'mutations' => 'array',   // ['hardcore', 'high_stakes', ...]
     ];
 
@@ -20,14 +20,14 @@ class GameBoard extends Model
     public static function createFresh(int $width = 200, int $height = 100, int $mineCount = 3600, array $mutations = []): self
     {
         return static::create([
-            'width'      => $width,
-            'height'     => $height,
+            'width' => $width,
+            'height' => $height,
             'mine_count' => $mineCount,
-            'mines'      => [],
-            'revealed'   => [],
-            'flagged'    => [],
-            'status'     => 'new',
-            'mutations'  => array_values($mutations),
+            'mines' => [],
+            'revealed' => [],
+            'flagged' => [],
+            'status' => 'new',
+            'mutations' => array_values($mutations),
             'is_current' => true,
         ]);
     }
@@ -40,6 +40,27 @@ class GameBoard extends Model
     public static function current(): self
     {
         return static::where('is_current', true)->first() ?? static::createFresh();
+    }
+
+    /**
+     * Return this board's public preview slug, generating and persisting one
+     * on first request. Safe to call on any board — the preview route only
+     * ever renders a read-only snapshot of the stored state.
+     */
+    public function ensurePreviewSlug(): string
+    {
+        if ($this->preview_slug) {
+            return $this->preview_slug;
+        }
+
+        do {
+            $slug = bin2hex(random_bytes(5));
+        } while (static::where('preview_slug', $slug)->exists());
+
+        $this->preview_slug = $slug;
+        $this->save();
+
+        return $slug;
     }
 
     // ─── Mine generation ──────────────────────────────────────────────────────
@@ -61,10 +82,10 @@ class GameBoard extends Model
             }
         }
 
-        $total     = $this->width * $this->height;
+        $total = $this->width * $this->height;
         $available = [];
         for ($i = 0; $i < $total; $i++) {
-            if (!isset($safeSet[$i])) {
+            if (! isset($safeSet[$i])) {
                 $available[] = $i;
             }
         }
@@ -85,10 +106,10 @@ class GameBoard extends Model
         $mineSet = array_flip($this->mines ?? []);
 
         // Build O(1) lookup maps from stored tuples
-        $revMap    = [];   // idx => count
+        $revMap = [];   // idx => count
         $playerMap = [];   // idx => player_id (preserved for pre-existing cells)
         foreach ($this->revealed ?? [] as $entry) {
-            $revMap[$entry[0]]    = $entry[1];
+            $revMap[$entry[0]] = $entry[1];
             $playerMap[$entry[0]] = $entry[2] ?? 0;
         }
 
@@ -101,9 +122,9 @@ class GameBoard extends Model
             return [];
         }
 
-        $queue   = [[$x, $y]];
-        $queued  = [$startIdx => true];
-        $head    = 0;
+        $queue = [[$x, $y]];
+        $queued = [$startIdx => true];
+        $head = 0;
         $newPairs = [];
 
         while ($head < count($queue)) {
@@ -114,17 +135,17 @@ class GameBoard extends Model
                 continue;
             }
 
-            $count           = $this->adjacentMineCount($cx, $cy, $mineSet);
-            $revMap[$idx]    = $count;
+            $count = $this->adjacentMineCount($cx, $cy, $mineSet);
+            $revMap[$idx] = $count;
             $playerMap[$idx] = $playerId;
-            $newPairs[]      = [$idx, $count];
+            $newPairs[] = [$idx, $count];
 
             if ($count === 0) {
                 foreach ($this->neighbours($cx, $cy) as [$nx, $ny]) {
                     $nIdx = $ny * $this->width + $nx;
-                    if (!array_key_exists($nIdx, $revMap) && !array_key_exists($nIdx, $queued)) {
-                        $queue[]        = [$nx, $ny];
-                        $queued[$nIdx]  = true;
+                    if (! array_key_exists($nIdx, $revMap) && ! array_key_exists($nIdx, $queued)) {
+                        $queue[] = [$nx, $ny];
+                        $queued[$nIdx] = true;
                     }
                 }
             }
@@ -152,8 +173,11 @@ class GameBoard extends Model
         }
         $flaggedSet = $this->flaggedIdxSet();
         foreach ($mines as $mineIdx) {
-            if (!isset($flaggedSet[$mineIdx])) return false;
+            if (! isset($flaggedSet[$mineIdx])) {
+                return false;
+            }
         }
+
         return true;
     }
 
@@ -167,8 +191,9 @@ class GameBoard extends Model
     {
         $set = [];
         foreach ($this->flagged ?? [] as $entry) {
-            $set[is_array($entry) ? $entry[0] : (int)$entry] = true;
+            $set[is_array($entry) ? $entry[0] : (int) $entry] = true;
         }
+
         return $set;
     }
 
@@ -180,6 +205,7 @@ class GameBoard extends Model
                 $count++;
             }
         }
+
         return $count;
     }
 
@@ -198,6 +224,7 @@ class GameBoard extends Model
                 }
             }
         }
+
         return $result;
     }
 }

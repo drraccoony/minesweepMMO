@@ -1,12 +1,16 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\BoardPreviewController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\PlayerController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [GameController::class, 'index']);
 Route::view('/privacy', 'privacy')->name('privacy');
+Route::get('/preview/{token}', [BoardPreviewController::class, 'show'])
+    ->where('token', '[a-z0-9]+')
+    ->name('board.preview');
 Route::get('/game/state', [GameController::class, 'state']);
 Route::middleware('banned')->group(function () {
     Route::post('/game/reveal/{x}/{y}', [GameController::class, 'reveal'])->whereNumber(['x', 'y'])->middleware('board-lock');
@@ -44,14 +48,28 @@ Route::prefix('room/{room}')
 Route::get('/admin', [AdminController::class, 'index'])->name('admin');
 Route::post('/admin/login', [AdminController::class, 'login'])->name('admin.login');
 Route::post('/admin/logout', [AdminController::class, 'logout'])->name('admin.logout');
-Route::post('/admin/new-game', [AdminController::class, 'newGame'])->name('admin.new-game');
+
+Route::get('/admin/new-game', [AdminController::class, 'newGameForm'])->name('admin.new-game');
+Route::post('/admin/new-game', [AdminController::class, 'newGame'])->name('admin.new-game.store');
+
+Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
+Route::post('/admin/toggle-chording', [AdminController::class, 'toggleChording'])->name('admin.toggle-chording');
+Route::post('/admin/toggle-private-rooms', [AdminController::class, 'togglePrivateRooms'])->name('admin.toggle-private-rooms');
+
+Route::get('/admin/announcements', [AdminController::class, 'announcementForm'])->name('admin.announcement');
+Route::post('/admin/announcement', [AdminController::class, 'updateAnnouncement'])->name('admin.announcement.update');
+Route::post('/admin/announcement/clear', [AdminController::class, 'clearAnnouncement'])->name('admin.announcement.clear');
+
+Route::get('/admin/players', [AdminController::class, 'players'])->name('admin.players');
 Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.reset-password');
 Route::post('/admin/toggle-developer', [AdminController::class, 'toggleDeveloper'])->name('admin.toggle-developer');
 Route::post('/admin/toggle-ban', [AdminController::class, 'toggleBan'])->name('admin.toggle-ban');
-Route::post('/admin/toggle-chording', [AdminController::class, 'toggleChording'])->name('admin.toggle-chording');
-Route::post('/admin/toggle-private-rooms', [AdminController::class, 'togglePrivateRooms'])->name('admin.toggle-private-rooms');
-Route::post('/admin/announcement', [AdminController::class, 'updateAnnouncement'])->name('admin.announcement.update');
-Route::post('/admin/announcement/clear', [AdminController::class, 'clearAnnouncement'])->name('admin.announcement.clear');
+
+Route::get('/admin/previous-games', [AdminController::class, 'previousGames'])->name('admin.previous-games');
+Route::post('/admin/previous-games/{game}/preview', [AdminController::class, 'createPreviewLink'])
+    ->whereNumber('game')
+    ->name('admin.previous-games.preview');
+
 Route::get('/admin/private-games', [AdminController::class, 'privateGames'])->name('admin.private-games');
 Route::post('/admin/private-games/{room}/delete', [AdminController::class, 'deleteRoom'])->name('admin.delete-room')
     ->where('room', '[a-z0-9]+');
