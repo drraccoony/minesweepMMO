@@ -434,7 +434,7 @@
         </div>
         {{-- Settings section --}}
         <div class="border-t border-slate-700 mt-4 pt-3 mb-3">
-            <p class="text-xs text-slate-500 mb-2 uppercase tracking-wide">Settings</p>
+            <p class="text-xs text-slate-500 mb-2 uppercase tracking-wide">Quick Settings</p>
             <label id="setting-minimap-label" class="flex items-center justify-between cursor-pointer select-none py-0.5">
                 <span class="text-sm text-slate-300">Mini-map</span>
                 {{-- Toggle switch --}}
@@ -451,6 +451,16 @@
                 <div id="setting-cursors-track"
                      class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-emerald-600">
                     <div id="setting-cursors-thumb"
+                         class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 translate-x-5">
+                    </div>
+                </div>
+            </label>
+            <label id="setting-edgepulse-label" class="flex items-center justify-between cursor-pointer select-none py-0.5">
+                <span class="text-sm text-slate-300">Edge Activity</span>
+                {{-- Toggle switch --}}
+                <div id="setting-edgepulse-track"
+                     class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-emerald-600">
+                    <div id="setting-edgepulse-thumb"
                          class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200 translate-x-5">
                     </div>
                 </div>

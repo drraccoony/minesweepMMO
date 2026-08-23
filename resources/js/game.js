@@ -387,6 +387,7 @@ function render() {
                 ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
             }
         }
+        drawEdgePulses();
         renderMinimap();
         return;
     }
@@ -398,6 +399,7 @@ function render() {
     }
     drawCursors(cellPx, now);
     drawHeatmapLabels(cellPx);
+    drawEdgePulses();
     renderMinimap();
 }
 
@@ -1324,6 +1326,7 @@ function setupEcho() {
             state.status = e.status ?? state.status;
             if (e.playerId && e.playerId !== state.myPlayerId) {
                 recordCursor(e.playerId, e.ox, e.oy, e.color, e.username);
+                triggerEdgePulse(e.ox, e.oy, e.color);
             }
             // Update score if the server sent it for this player via WebSocket
             if (e.playerId === state.myPlayerId && e.newScore != null) {
@@ -1839,6 +1842,120 @@ function loadCursorsSetting() {
     const raw = localStorage.getItem(CURSORS_KEY);
     // Default is visible (null = first visit)
     setCursorsVisible(raw === null || raw === '1');
+}
+
+// ─── Off-screen edge pulse (indicates another player revealing off-screen) ───
+
+const EDGE_PULSE_KEY = 'minesweeper_edge_pulses_visible';
+let edgePulsesVisible = true;
+
+const EDGE_PULSE_MS   = 700;  // fade-out duration, ms
+const EDGE_PULSE_SIZE = 65;   // px, max ring radius
+
+const edgePulses = [];        // { ex, ey, color, start }
+let edgePulseAnimFrame = null;
+
+function setEdgePulsesVisible(visible) {
+    edgePulsesVisible = visible;
+
+    // Update toggle UI
+    const track = document.getElementById('setting-edgepulse-track');
+    const thumb = document.getElementById('setting-edgepulse-thumb');
+    if (track) track.style.backgroundColor = visible ? '' : '#475569';
+    if (track) track.classList.toggle('bg-emerald-600', visible);
+    if (thumb) thumb.classList.toggle('translate-x-5', visible);
+
+    localStorage.setItem(EDGE_PULSE_KEY, visible ? '1' : '0');
+    if (!visible) edgePulses.length = 0;
+}
+
+function loadEdgePulsesSetting() {
+    const raw = localStorage.getItem(EDGE_PULSE_KEY);
+    // Default is visible (null = first visit)
+    setEdgePulsesVisible(raw === null || raw === '1');
+}
+
+/** True when cell (cx, cy) currently falls outside the visible viewport. */
+function isCellOffscreen(cx, cy) {
+    const cellPx = CELL * zoom;
+    const sx = cx * cellPx + pan.x;
+    const sy = cy * cellPx + pan.y;
+    return sx < 0 || sx > canvas.width || sy < 0 || sy > canvas.height;
+}
+
+/** Fires a glowing pulse on whichever screen edge points toward cell (cx, cy). */
+function triggerEdgePulse(cx, cy, color) {
+    if (!edgePulsesVisible) return;
+    if (!isCellOffscreen(cx, cy)) return;
+
+    const cellPx  = CELL * zoom;
+    const targetX = cx * cellPx + pan.x;
+    const targetY = cy * cellPx + pan.y;
+    const originX = canvas.width  / 2;
+    const originY = canvas.height / 2;
+
+    // Cast a ray from screen-centre toward the target and clip it to the canvas edge.
+    const dx = targetX - originX;
+    const dy = targetY - originY;
+    let t = Infinity;
+    if (dx !== 0) t = Math.min(t, (dx > 0 ? canvas.width - originX : -originX) / dx);
+    if (dy !== 0) t = Math.min(t, (dy > 0 ? canvas.height - originY : -originY) / dy);
+    if (!Number.isFinite(t) || t <= 0) return;
+
+    edgePulses.push({
+        ex: originX + dx * t,
+        ey: originY + dy * t,
+        color: color ?? '#3b82f6',
+        start: Date.now(),
+    });
+    // Cap so a flood of simultaneous reveals can't pile up indefinitely.
+    if (edgePulses.length > 24) edgePulses.splice(0, edgePulses.length - 24);
+
+    if (!edgePulseAnimFrame) {
+        function loop() {
+            render();
+            const now = Date.now();
+            for (let i = edgePulses.length - 1; i >= 0; i--) {
+                if (now - edgePulses[i].start > EDGE_PULSE_MS) edgePulses.splice(i, 1);
+            }
+            edgePulseAnimFrame = edgePulses.length > 0 ? requestAnimationFrame(loop) : null;
+        }
+        edgePulseAnimFrame = requestAnimationFrame(loop);
+    }
+}
+
+function drawEdgePulses() {
+    if (!edgePulses.length) return;
+    const now = Date.now();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of edgePulses) {
+        const t = (now - p.start) / EDGE_PULSE_MS;
+        if (t >= 1) continue;
+        const [r, g, b] = hexToRgb(p.color);
+
+        // Hot, tight core — sharp falloff instead of a soft diffuse blob.
+        const coreAlpha  = (1 - t) ** 1.1;
+        const coreRadius = EDGE_PULSE_SIZE * 0.4;
+        const grad = ctx.createRadialGradient(p.ex, p.ey, 0, p.ex, p.ey, coreRadius);
+        grad.addColorStop(0,   `rgba(255,255,255,${1.0 * coreAlpha})`);
+        grad.addColorStop(0.25, `rgba(${r},${g},${b},${coreAlpha})`);
+        grad.addColorStop(1,   `rgba(${r},${g},${b},0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.ex, p.ey, coreRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bright expanding ring for a snappier, more visible "ping".
+        const ringRadius = EDGE_PULSE_SIZE * (0.3 + 0.7 * t);
+        const ringAlpha  = (1 - t) ** 0.55;
+        ctx.beginPath();
+        ctx.arc(p.ex, p.ey, ringRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${r},${g},${b},${ringAlpha})`;
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+    }
+    ctx.restore();
 }
 
 // ─── Scroll zoom step ─────────────────────────────────────────────────────────
@@ -2437,6 +2554,11 @@ function setupOnboarding() {
     // Other-player-cursors toggle in settings
     document.getElementById('setting-cursors-label').addEventListener('click', () => {
         setCursorsVisible(!cursorsVisible);
+    });
+
+    // Off-screen edge pulse toggle in settings
+    document.getElementById('setting-edgepulse-label').addEventListener('click', () => {
+        setEdgePulsesVisible(!edgePulsesVisible);
     });
 
     // Click outside profile panel closes it
@@ -3557,6 +3679,7 @@ setupScorePanel();
 setupCreateRoom();
 loadMinimapSetting();
 loadCursorsSetting();
+loadEdgePulsesSetting();
 loadIconThemeSetting();
 loadZoomStepSetting();
 loadState();
