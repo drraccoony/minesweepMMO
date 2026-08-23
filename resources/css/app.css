@@ -20,6 +20,25 @@ input::-webkit-inner-spin-button {
     -webkit-appearance: none;
 }
 
+/* Rendered Markdown (admin announcement preview + player-facing modal) */
+.md-content p { margin: 0 0 0.6em; }
+.md-content p:last-child { margin-bottom: 0; }
+.md-content strong { font-weight: 700; color: inherit; }
+.md-content em { font-style: italic; }
+.md-content ul, .md-content ol { margin: 0 0 0.6em; padding-left: 1.25em; }
+.md-content ul { list-style: disc; }
+.md-content ol { list-style: decimal; }
+.md-content li { margin: 0.15em 0; }
+.md-content a { color: #34d399; text-decoration: underline; text-underline-offset: 2px; }
+.md-content a:hover { color: #6ee7b7; }
+.md-content code { font-family: ui-monospace, monospace; background: rgba(255,255,255,0.08); padding: 0.1em 0.35em; border-radius: 0.25em; font-size: 0.9em; }
+.md-content blockquote { border-left: 2px solid #475569; padding-left: 0.75em; margin: 0 0 0.6em; color: #94a3b8; }
+.md-content h1, .md-content h2, .md-content h3 { font-weight: 700; color: #f1f5f9; margin: 0.6em 0 0.3em; }
+.md-content h1:first-child, .md-content h2:first-child, .md-content h3:first-child { margin-top: 0; }
+.md-content h1 { font-size: 1.15em; }
+.md-content h2 { font-size: 1.08em; }
+.md-content h3 { font-size: 1em; }
+
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';

@@ -34,7 +34,7 @@
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -112,11 +112,45 @@
          aria-live="polite" aria-label="Action feed">
     </div>
 
-    {{-- Tip bar --}}
-    <div class="fixed bottom-0 inset-x-0 flex justify-center pb-2 pointer-events-none z-10">
+    {{-- Tip bar (+ announcement bar stacked above it) --}}
+    <div class="fixed bottom-0 inset-x-0 flex flex-col items-center gap-1.5 pb-2 pointer-events-none z-10">
+        <button id="announcement-bar" type="button"
+            class="hidden pointer-events-auto max-w-[92vw] sm:max-w-md items-center gap-2 text-xs text-slate-200
+                   bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600 px-3 py-1.5 rounded-full transition">
+            <i class="fa-solid fa-bullhorn text-amber-400 shrink-0"></i>
+            <span id="announcement-excerpt" class="font-semibold truncate"></span>
+            <span id="announcement-countdown" class="font-mono text-emerald-400 shrink-0 tabular-nums"></span>
+        </button>
         <span id="tip-bar" class="text-xs text-slate-500 bg-slate-900/60 px-3 py-1 rounded-full">
             Left-click: reveal &nbsp;·&nbsp; Right-click: flag &nbsp;·&nbsp; Drag: pan &nbsp;·&nbsp; Scroll: zoom
         </span>
+    </div>
+
+    {{-- Announcement modal --}}
+    <div id="announcement-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6">
+            <div class="flex items-start justify-between gap-3 mb-4">
+                <div class="min-w-0">
+                    <p class="text-xs text-amber-400 uppercase tracking-wide mb-0.5 flex items-center gap-1.5">
+                        <i class="fa-solid fa-bullhorn"></i> Announcement
+                    </p>
+                    <h2 id="announcement-modal-title" class="text-xl font-bold text-white truncate"></h2>
+                </div>
+                <button id="btn-announcement-modal-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none shrink-0">
+                    &times;
+                </button>
+            </div>
+            <div id="announcement-modal-body" class="md-content text-sm text-slate-200 leading-relaxed mb-5"></div>
+            <div class="bg-slate-900 rounded-xl p-4 text-center">
+                <p id="announcement-modal-countdown" class="text-2xl font-mono font-bold text-emerald-400 tabular-nums"></p>
+                <p id="announcement-modal-target" class="text-xs text-slate-500 mt-1"></p>
+            </div>
+            <p id="announcement-modal-lock-note" class="hidden text-xs text-amber-400 mt-3 items-center gap-1.5">
+                <i class="fa-solid fa-lock"></i> The gameboard is locked until this event starts.
+            </p>
+        </div>
     </div>
 
     {{-- Flag mode toggle — shown on touch devices via JS --}}

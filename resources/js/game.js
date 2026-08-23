@@ -873,6 +873,10 @@ async function apiPost(url, body = null) {
     if (res.status === 403 && data?.reason === 'banned' && state.myPlayerId) {
         handleBanned();
     }
+    if (res.status === 403 && data?.reason === 'board_locked') {
+        const unlockMs = data.unlock_at ? new Date(data.unlock_at).getTime() : announcementTargetMs;
+        showToast(`🔒 Board unlocks in ${formatCountdown((unlockMs ?? 0) - Date.now())}`);
+    }
     return data;
 }
 
@@ -895,6 +899,10 @@ async function apiReveal(x, y) {
     if (!state.myPlayerId) return;
     if (state.status === 'won') return;
     if (isTimedOut()) return;
+    if (isBoardLocked()) {
+        showToast(`🔒 Board unlocks in ${formatCountdown(announcementTargetMs - Date.now())}`);
+        return;
+    }
     const idx = y * state.width + x;
     if (state.revealed.has(idx) || state.flagged.has(idx)) return;
 
@@ -952,6 +960,10 @@ async function apiFlag(x, y) {
     if (!state.myPlayerId) return;
     if (state.status === 'won') return;
     if (isTimedOut()) return;
+    if (isBoardLocked()) {
+        showToast(`🔒 Board unlocks in ${formatCountdown(announcementTargetMs - Date.now())}`);
+        return;
+    }
 
     if (state.mutations.includes('no_flagging')) {
         showToast('🚫 Flagging is disabled this game');
@@ -1053,6 +1065,10 @@ async function apiChord(x, y) {
     if (!state.myPlayerId) return;
     if (state.status !== 'playing') return;
     if (isTimedOut()) return;
+    if (isBoardLocked()) {
+        showToast(`🔒 Board unlocks in ${formatCountdown(announcementTargetMs - Date.now())}`);
+        return;
+    }
     const idx = y * state.width + x;
     if (!state.revealed.has(idx)) return;
     if (state.revealed.get(idx) === 0) return;
@@ -2292,7 +2308,7 @@ function setupOnboarding() {
     document.getElementById('btn-rejoin').addEventListener('click', () => {
         const username = document.getElementById('input-return-username').value.trim();
         const password = document.getElementById('input-return-password').value.trim();
-        if (!username || password.length !== 5) return;
+        if (!username || password.length < 5) return;
         rejoinPlayer(username, password);
     });
 
@@ -2447,6 +2463,113 @@ function setupSettingsModal() {
 
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeSettingsModal();
+    });
+}
+
+// ─── Announcement ─────────────────────────────────────────────────────────────
+
+let announcementTargetMs  = null;
+let announcementLockBoard = false;
+let announcementTimer     = null;
+
+function isBoardLocked() {
+    if (window.ROOM_SLUG) return false; // announcement lock only applies to the public board
+    return announcementLockBoard && announcementTargetMs !== null && Date.now() < announcementTargetMs;
+}
+
+// Formats a millisecond duration as "2d 4h 15m", "3h 5m 20s", or "5m 20s".
+function formatCountdown(ms) {
+    if (ms <= 0) return 'Live now!';
+    const totalSeconds = Math.floor(ms / 1000);
+    const days  = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const mins  = Math.floor((totalSeconds % 3600) / 60);
+    const secs  = totalSeconds % 60;
+    if (days > 0) return `${days}d ${hours}h ${mins}m`;
+    if (hours > 0) return `${hours}h ${mins}m ${secs}s`;
+    return `${mins}m ${secs}s`;
+}
+
+function initAnnouncement() {
+    const a   = window.ANNOUNCEMENT;
+    const bar = document.getElementById('announcement-bar');
+    if (!a || !bar) return;
+
+    announcementTargetMs  = new Date(a.target_at).getTime();
+    announcementLockBoard = !!a.lock_board;
+
+    const excerptEl = document.getElementById('announcement-excerpt');
+    if (excerptEl) {
+        excerptEl.textContent = a.title.length > 40 ? a.title.slice(0, 40).trimEnd() + '…' : a.title;
+    }
+
+    const titleEl = document.getElementById('announcement-modal-title');
+    if (titleEl) titleEl.textContent = a.title;
+
+    // body_html is pre-rendered server-side from Markdown (Str::markdown), safe to inject.
+    const bodyEl = document.getElementById('announcement-modal-body');
+    if (bodyEl) bodyEl.innerHTML = a.body_html ?? '';
+
+    let targetLabel;
+    try {
+        targetLabel = `${new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium', timeStyle: 'short', timeZone: a.timezone,
+        }).format(new Date(a.target_at))} (${a.timezone})`;
+    } catch {
+        targetLabel = new Date(a.target_at).toString();
+    }
+    const targetEl = document.getElementById('announcement-modal-target');
+    if (targetEl) targetEl.textContent = targetLabel;
+
+    const lockNote = document.getElementById('announcement-modal-lock-note');
+    if (lockNote) {
+        lockNote.classList.toggle('hidden', !announcementLockBoard);
+        lockNote.classList.toggle('flex', announcementLockBoard);
+    }
+
+    bar.classList.remove('hidden');
+    bar.classList.add('flex');
+
+    updateAnnouncementCountdown();
+    announcementTimer = setInterval(updateAnnouncementCountdown, 1000);
+}
+
+function updateAnnouncementCountdown() {
+    if (announcementTargetMs === null) return;
+    const remaining = announcementTargetMs - Date.now();
+    const live = remaining <= 0;
+
+    const compactEl = document.getElementById('announcement-countdown');
+    if (compactEl) compactEl.textContent = live ? '🎉 Live now!' : formatCountdown(remaining);
+
+    const modalEl = document.getElementById('announcement-modal-countdown');
+    if (modalEl) modalEl.textContent = live ? "🎉 It's happening now!" : formatCountdown(remaining);
+
+    if (live && announcementTimer) {
+        clearInterval(announcementTimer);
+        announcementTimer     = null;
+        announcementLockBoard = false; // stop enforcing client-side once the time has passed
+    }
+}
+
+function openAnnouncementModal() {
+    document.getElementById('announcement-modal')?.classList.remove('hidden');
+}
+
+function closeAnnouncementModal() {
+    document.getElementById('announcement-modal')?.classList.add('hidden');
+}
+
+function setupAnnouncementModal() {
+    document.getElementById('announcement-bar')?.addEventListener('click', openAnnouncementModal);
+    document.getElementById('btn-announcement-modal-close')?.addEventListener('click', closeAnnouncementModal);
+
+    document.getElementById('announcement-modal')?.addEventListener('click', (e) => {
+        if (e.target === document.getElementById('announcement-modal')) closeAnnouncementModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAnnouncementModal();
     });
 }
 
@@ -3418,6 +3541,8 @@ resize();
 setupEcho();
 setupOnboarding();
 setupSettingsModal();
+setupAnnouncementModal();
+initAnnouncement();
 setupIconThemePicker();
 setupZoomStepSlider();
 setupColorModal();

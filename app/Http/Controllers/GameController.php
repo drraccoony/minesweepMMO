@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 class GameController extends Controller
 {
@@ -31,7 +32,30 @@ class GameController extends Controller
             'cursorTtl' => config('game.cursor_ttl'),
             'roomSlug' => $room,
             'boardChannel' => $this->boardChannel($room),
+            'announcement' => $this->announcementPayload(),
         ]);
+    }
+
+    /**
+     * The active announcement (if any), with its Markdown body pre-rendered to
+     * safe HTML for the frontend to inject directly.
+     *
+     * @return array{title: string, body_html: string, target_at: string, timezone: string, lock_board: bool}|null
+     */
+    private function announcementPayload(): ?array
+    {
+        $announcement = Cache::get('minesweeper:announcement');
+        if (! $announcement || empty($announcement['title']) || empty($announcement['body'])) {
+            return null;
+        }
+
+        return [
+            'title' => $announcement['title'],
+            'body_html' => Str::markdown($announcement['body']),
+            'target_at' => $announcement['target_at'],
+            'timezone' => $announcement['timezone'],
+            'lock_board' => $announcement['lock_board'] ?? false,
+        ];
     }
 
     /**

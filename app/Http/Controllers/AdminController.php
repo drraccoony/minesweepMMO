@@ -8,6 +8,7 @@ use App\Models\GameBoard;
 use App\Models\Player;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -39,6 +40,8 @@ class AdminController extends Controller
             'chordingEnabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'privateRoomsEnabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
             'activeMutations' => $authed ? (GameBoard::current()->mutations ?? []) : [],
+            'announcement' => Cache::get('minesweeper:announcement'),
+            'timezones' => \DateTimeZone::listIdentifiers(),
         ]);
     }
 
@@ -185,6 +188,49 @@ class AdminController extends Controller
         $label = $current ? 'disabled' : 'enabled';
 
         return redirect()->route('admin')->with('success', "Private rooms {$label}.");
+    }
+
+    public function updateAnnouncement(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:100'],
+            'body' => ['required', 'string', 'max:2000'],
+            'target_date' => ['required', 'date_format:Y-m-d'],
+            'target_time' => ['required', 'date_format:H:i'],
+            'timezone' => ['required', 'timezone'],
+            'lock_board' => ['nullable', 'boolean'],
+        ]);
+
+        $targetAt = Carbon::createFromFormat(
+            'Y-m-d H:i',
+            "{$data['target_date']} {$data['target_time']}",
+            $data['timezone']
+        )->setTimezone('UTC');
+
+        Cache::forever('minesweeper:announcement', [
+            'title' => $data['title'],
+            'body' => $data['body'],
+            'target_at' => $targetAt->toIso8601String(),
+            'timezone' => $data['timezone'],
+            'lock_board' => (bool) ($data['lock_board'] ?? false),
+        ]);
+
+        return redirect()->route('admin')->with('success', 'Announcement saved.');
+    }
+
+    public function clearAnnouncement(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        Cache::forget('minesweeper:announcement');
+
+        return redirect()->route('admin')->with('success', 'Announcement cleared.');
     }
 
     public function toggleDeveloper(Request $request): RedirectResponse
