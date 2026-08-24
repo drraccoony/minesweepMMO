@@ -84,6 +84,107 @@
         </div>
     </div>
 
+    {{-- Achievements --}}
+    @if ($achievements->isNotEmpty())
+        @php
+            $unlockedList = collect();
+            $lockedVisible = collect();
+            $lockedHiddenCount = 0;
+            foreach ($achievements as $achievement) {
+                $unlocked = $unlockedAchievements->get($achievement->key);
+                if ($unlocked) {
+                    $unlockedList->push([$achievement, $unlocked]);
+                } elseif ($achievement->hidden) {
+                    $lockedHiddenCount++;
+                } else {
+                    $lockedVisible->push($achievement);
+                }
+            }
+        @endphp
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 class="text-lg font-semibold">Achievements
+                <span class="ml-2 text-sm font-normal text-slate-400">
+                    ({{ $unlockedAchievements->count() }}/{{ $achievements->count() }})
+                </span>
+            </h2>
+            @if ($lockedVisible->isNotEmpty() || $lockedHiddenCount > 0)
+                <label class="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-400">
+                    <input type="checkbox" id="toggle-locked-achievements"
+                        class="rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500">
+                    Show locked achievements
+                </label>
+            @endif
+        </div>
+        <div class="space-y-2">
+            @foreach ($unlockedList as [$achievement, $unlocked])
+                <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 flex items-start gap-3">
+                    <span class="shrink-0 w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-lg text-yellow-400">
+                        @if ($achievement->icon)
+                            @if ($achievement->iconIsUrl())
+                                <img src="{{ $achievement->icon }}" alt="" class="w-6 h-6 object-contain">
+                            @else
+                                <i class="{{ $achievement->icon }}"></i>
+                            @endif
+                        @else
+                            <i class="fa-solid fa-trophy"></i>
+                        @endif
+                    </span>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                            <p class="text-sm font-medium text-slate-100">{{ $achievement->name }}</p>
+                            <p class="text-[10px] text-emerald-400 shrink-0">
+                                {{ \Illuminate\Support\Carbon::parse($unlocked->pivot->unlocked_at)->diffForHumans() }}
+                            </p>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-0.5">{{ $achievement->description }}</p>
+                    </div>
+                </div>
+            @endforeach
+
+            @if ($lockedVisible->isNotEmpty() || $lockedHiddenCount > 0)
+                <div id="locked-achievements" class="hidden space-y-2">
+                    @foreach ($lockedVisible as $achievement)
+                        <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 flex items-start gap-3">
+                            <span class="shrink-0 w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-lg text-slate-500 grayscale opacity-60">
+                                @if ($achievement->icon)
+                                    @if ($achievement->iconIsUrl())
+                                        <img src="{{ $achievement->icon }}" alt="" class="w-6 h-6 object-contain grayscale opacity-60">
+                                    @else
+                                        <i class="{{ $achievement->icon }}"></i>
+                                    @endif
+                                @else
+                                    <i class="fa-solid fa-trophy"></i>
+                                @endif
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-sm font-medium text-slate-500">{{ $achievement->name }}</p>
+                                <p class="text-xs text-slate-500 mt-0.5">{{ $achievement->description }}</p>
+                                @if ($achievement->unlock_type === 'condition')
+                                    <p class="text-[10px] text-slate-600 mt-1 font-mono">
+                                        {{ number_format($achievement->currentValueFor($player)) }} / {{ number_format($achievement->condition_threshold) }}
+                                    </p>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+
+                    @if ($lockedHiddenCount > 0)
+                        <div class="bg-slate-900/60 border border-dashed border-slate-700 rounded-xl p-3 flex items-center gap-3">
+                            <span class="shrink-0 w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-lg text-slate-500 grayscale opacity-60">
+                                <i class="fa-solid fa-question"></i>
+                            </span>
+                            <p class="text-sm text-slate-500">
+                                +{{ $lockedHiddenCount }} Hidden Achievement{{ $lockedHiddenCount === 1 ? '' : 's' }}
+                            </p>
+                        </div>
+                    @endif
+                </div>
+            @endif
+        </div>
+    </div>
+    @endif
+
     {{-- Private game history --}}
     @if ($boardScores->isNotEmpty())
     <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
@@ -146,6 +247,12 @@
     @endif
 
 </div>
+
+<script>
+    document.getElementById('toggle-locked-achievements')?.addEventListener('change', (e) => {
+        document.getElementById('locked-achievements')?.classList.toggle('hidden', !e.target.checked);
+    });
+</script>
 
 </body>
 </html>

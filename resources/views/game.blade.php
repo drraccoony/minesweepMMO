@@ -34,7 +34,7 @@
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }

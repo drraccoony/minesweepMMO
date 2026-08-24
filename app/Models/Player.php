@@ -44,6 +44,18 @@ class Player extends Model
         return $this->hasMany(BoardScore::class);
     }
 
+    public function achievements()
+    {
+        return $this->belongsToMany(Achievement::class, 'player_achievement')
+            ->withPivot('unlocked_at')
+            ->withTimestamps();
+    }
+
+    public function hasAchievement(string $key): bool
+    {
+        return $this->achievements()->where('key', $key)->exists();
+    }
+
     /**
      * Readable text color (#0f172a or #ffffff) for a background of the given hex color.
      * Mirrors the isLightColor() contrast formula used client-side in game.js.

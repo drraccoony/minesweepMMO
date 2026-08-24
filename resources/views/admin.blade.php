@@ -67,6 +67,17 @@
                 </p>
             </a>
 
+            <a href="{{ route('admin.achievements') }}"
+               class="group bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl transition
+                      hover:border-yellow-600/60 hover:bg-slate-800/80">
+                <div class="flex items-center gap-2 mb-1">
+                    <i class="fa-solid fa-trophy text-yellow-400"></i>
+                    <h2 class="text-base font-semibold text-slate-100 group-hover:text-white transition">Achievements</h2>
+                </div>
+                <p class="text-sm text-slate-400">Manage badges and their URL-triggered unlock conditions.</p>
+                <p class="text-xs text-slate-500 mt-2 font-mono">{{ number_format($summary['achievements_count']) }} total</p>
+            </a>
+
             <a href="{{ route('admin.players') }}"
                class="group bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl transition
                       hover:border-sky-600/60 hover:bg-slate-800/80">

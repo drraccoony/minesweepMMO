@@ -6,6 +6,7 @@ use App\Events\PlayerColorChanged;
 use App\Events\PlayerJoined;
 use App\Mail\PasswordChangedMail;
 use App\Mail\PlayerPasswordMail;
+use App\Models\Achievement;
 use App\Models\Player;
 use App\Rules\NotProfane;
 use App\Rules\ValidTurnstile;
@@ -51,10 +52,14 @@ class PlayerController extends Controller
             ? round(($player->lifetime_cells_cleared + $player->cells_cleared) / ($gamesPlayed + 1))
             : $player->cells_cleared;
 
+        $unlockedAchievements = $player->achievements()->get()->keyBy('key');
+        $achievements = Achievement::where('active', true)->orderBy('name')->get();
+
         return view('player.profile', compact(
             'player', 'boardScores',
             'gamesPlayed',
-            'minesHit', 'bestScore', 'avgCells'
+            'minesHit', 'bestScore', 'avgCells',
+            'achievements', 'unlockedAchievements'
         ));
     }
 

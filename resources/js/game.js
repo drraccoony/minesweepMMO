@@ -952,6 +952,7 @@ async function apiReveal(x, y) {
                 showWinSummary();
             }
             render();
+            showAchievementToasts(data.unlockedAchievements);
         }
         return;
     }
@@ -1104,6 +1105,7 @@ async function apiChord(x, y) {
                 showWinSummary();
             }
             render();
+            showAchievementToasts(data.unlockedAchievements);
         }
         if (data.reason === 'chording_disabled') {
             showToast('⚠️ Chording is currently disabled');
@@ -1142,6 +1144,7 @@ function applyReveal(data, ox, oy) {
     }
     render();
     updateHUD();
+    showAchievementToasts(data.unlockedAchievements);
 }
 
 /**
@@ -2627,6 +2630,32 @@ function setupSettingsModal() {
     });
 }
 
+// ─── Achievement unlock toasts ──────────────────────────────────────────────────
+
+let achievementToastQueue = Promise.resolve();
+
+// Queues one toast per unlocked achievement so simultaneous unlocks don't clobber each other.
+function showAchievementToasts(unlocked) {
+    if (!Array.isArray(unlocked) || unlocked.length === 0) return;
+    for (const a of unlocked) {
+        achievementToastQueue = achievementToastQueue.then(() => new Promise(resolve => {
+            showToast(`🏆 Achievement Unlocked: ${a.name}`, 4000);
+            setTimeout(resolve, 4200);
+        }));
+    }
+}
+
+function initAchievementUnlock() {
+    // Strip the ?badge= param regardless of outcome so a reload can't re-trigger it.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('badge')) {
+        url.searchParams.delete('badge');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+
+    showAchievementToasts(window.ACHIEVEMENTS_UNLOCKED);
+}
+
 // ─── Announcement ─────────────────────────────────────────────────────────────
 
 let announcementTargetMs  = null;
@@ -3705,6 +3734,7 @@ setupOnboarding();
 setupSettingsModal();
 setupAnnouncementModal();
 initAnnouncement();
+initAchievementUnlock();
 setupIconThemePicker();
 setupZoomStepSlider();
 setupColorModal();

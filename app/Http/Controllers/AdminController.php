@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Events\GameReset;
+use App\Models\Achievement;
 use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
@@ -32,6 +33,7 @@ class AdminController extends Controller
                 'private_rooms_count' => GameBoard::whereNotNull('slug')->count(),
                 'previous_games_count' => GameBoard::whereNull('slug')->where('is_current', false)->count(),
                 'announcement_active' => Cache::has('minesweeper:announcement'),
+                'achievements_count' => Achievement::count(),
             ];
         }
 
@@ -428,5 +430,100 @@ class AdminController extends Controller
             'totalSubscriptions' => $totalSubscriptions,
             'error' => $error,
         ]);
+    }
+
+    public function achievements(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        $achievements = Achievement::withCount('players')->orderBy('created_at', 'desc')->get();
+
+        return view('admin-achievements', [
+            'achievements' => $achievements,
+            'conditionTypes' => Achievement::CONDITION_TYPES,
+        ]);
+    }
+
+    public function storeAchievement(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $data = $this->validateAchievement($request);
+
+        Achievement::create([
+            'key' => $data['key'],
+            'name' => $data['name'],
+            'description' => $data['description'],
+            'icon' => $data['icon'] ?? null,
+            'hidden' => (bool) ($data['hidden'] ?? false),
+            'active' => true,
+            'unlock_type' => $data['unlock_type'],
+            'condition_type' => $data['unlock_type'] === 'condition' ? $data['condition_type'] : null,
+            'condition_threshold' => $data['unlock_type'] === 'condition' ? $data['condition_threshold'] : null,
+        ]);
+
+        return redirect()->route('admin.achievements')->with('success', "Achievement \"{$data['name']}\" created.");
+    }
+
+    public function updateAchievement(Request $request, Achievement $achievement): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $data = $this->validateAchievement($request, $achievement->id);
+
+        $achievement->update([
+            'key' => $data['key'],
+            'name' => $data['name'],
+            'description' => $data['description'],
+            'icon' => $data['icon'] ?? null,
+            'hidden' => (bool) ($data['hidden'] ?? false),
+            'active' => (bool) ($data['active'] ?? false),
+            'unlock_type' => $data['unlock_type'],
+            'condition_type' => $data['unlock_type'] === 'condition' ? $data['condition_type'] : null,
+            'condition_threshold' => $data['unlock_type'] === 'condition' ? $data['condition_threshold'] : null,
+        ]);
+
+        return redirect()->route('admin.achievements')->with('success', "Achievement \"{$achievement->name}\" updated.");
+    }
+
+    /**
+     * @return array{key: string, name: string, description: string, icon: ?string, hidden: bool, active?: bool, unlock_type: string, condition_type: ?string, condition_threshold: ?int}
+     */
+    private function validateAchievement(Request $request, ?int $ignoreId = null): array
+    {
+        $uniqueKeyRule = $ignoreId
+            ? 'unique:achievements,key,'.$ignoreId
+            : 'unique:achievements,key';
+
+        return $request->validate([
+            'key' => ['required', 'string', 'max:50', 'regex:/^[a-z0-9_-]+$/', $uniqueKeyRule],
+            'name' => ['required', 'string', 'max:100'],
+            'description' => ['required', 'string', 'max:500'],
+            'icon' => ['nullable', 'string', 'max:255'],
+            'hidden' => ['nullable', 'boolean'],
+            'active' => ['nullable', 'boolean'],
+            'unlock_type' => ['required', 'in:url_param,condition'],
+            'condition_type' => ['required_if:unlock_type,condition', 'nullable', 'in:'.implode(',', array_keys(Achievement::CONDITION_TYPES))],
+            'condition_threshold' => ['required_if:unlock_type,condition', 'nullable', 'integer', 'min:1'],
+        ]);
+    }
+
+    public function deleteAchievement(Request $request, Achievement $achievement): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $name = $achievement->name;
+        $achievement->players()->detach();
+        $achievement->delete();
+
+        return redirect()->route('admin.achievements')->with('success', "Achievement \"{$name}\" deleted.");
     }
 }

@@ -77,3 +77,8 @@ Route::post('/admin/private-games/{room}/delete', [AdminController::class, 'dele
     ->where('room', '[a-z0-9]+');
 
 Route::get('/admin/reverb-status', [AdminController::class, 'reverbStatus'])->name('admin.reverb-status');
+
+Route::get('/admin/achievements', [AdminController::class, 'achievements'])->name('admin.achievements');
+Route::post('/admin/achievements', [AdminController::class, 'storeAchievement'])->name('admin.achievements.store');
+Route::post('/admin/achievements/{achievement}/update', [AdminController::class, 'updateAchievement'])->name('admin.achievements.update');
+Route::post('/admin/achievements/{achievement}/delete', [AdminController::class, 'deleteAchievement'])->name('admin.achievements.delete');

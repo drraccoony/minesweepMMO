@@ -8,6 +8,7 @@ use App\Events\CursorMoved;
 use App\Events\GameReset;
 use App\Events\PlayerTimeout;
 use App\Jobs\AutoUnflagCell;
+use App\Models\Achievement;
 use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
@@ -33,7 +34,51 @@ class GameController extends Controller
             'roomSlug' => $room,
             'boardChannel' => $this->boardChannel($room),
             'announcement' => $this->announcementPayload(),
+            'unlockedAchievements' => $this->handleAchievementUnlocks($request),
         ]);
+    }
+
+    /**
+     * Unlock achievements for the currently-joined player on page load: the badge
+     * whose key matches the `?badge=` query parameter (if any), plus any
+     * condition-based achievements their current stats now qualify for. Returns
+     * the payloads for a "just unlocked" toast.
+     *
+     * @return array<int, array{key: string, name: string, icon: ?string, icon_is_url: bool}>
+     */
+    private function handleAchievementUnlocks(Request $request): array
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return [];
+        }
+
+        $player = Player::find($playerId);
+        if (! $player) {
+            return [];
+        }
+
+        $unlocked = [];
+
+        $badgeKey = $request->query('badge');
+        if ($badgeKey) {
+            $achievement = Achievement::where('key', $badgeKey)
+                ->where('unlock_type', 'url_param')
+                ->where('active', true)
+                ->first();
+
+            if ($achievement && ! $player->hasAchievement($achievement->key)) {
+                $player->achievements()->attach($achievement->id, ['unlocked_at' => now()]);
+                $unlocked[] = [
+                    'key' => $achievement->key,
+                    'name' => $achievement->name,
+                    'icon' => $achievement->icon,
+                    'icon_is_url' => $achievement->iconIsUrl(),
+                ];
+            }
+        }
+
+        return array_merge($unlocked, Achievement::checkForPlayer($player));
     }
 
     /**
@@ -339,7 +384,7 @@ class GameController extends Controller
             broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel));
 
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus, 'unlockedAchievements' => $room ? [] : Achievement::checkForPlayer($player)]);
         }
 
         // Return early for any other non-ok result (already_done, game_over, etc.)
@@ -394,6 +439,7 @@ class GameController extends Controller
         if (! $room && $txResult['finalStatus'] === 'won') {
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
         }
+        $result['unlockedAchievements'] = $room ? [] : Achievement::checkForPlayer($player);
 
         return response()->json($result);
     }
@@ -746,7 +792,7 @@ class GameController extends Controller
             broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel));
             broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel));
 
-            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus]);
+            return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus, 'unlockedAchievements' => $room ? [] : Achievement::checkForPlayer($player)]);
         }
 
         if (! ($result['ok'] ?? false)) {
@@ -799,6 +845,7 @@ class GameController extends Controller
         if (! $room && $txResult['finalStatus'] === 'won') {
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
         }
+        $result['unlockedAchievements'] = $room ? [] : Achievement::checkForPlayer($player);
 
         return response()->json($result);
     }
