@@ -31,6 +31,7 @@ class GameController extends Controller
             'zoomMax' => config('game.zoom_max'),
             'cursorInterval' => config('game.cursor_interval'),
             'cursorTtl' => config('game.cursor_ttl'),
+            'idleTimeout' => config('game.idle_timeout'),
             'roomSlug' => $room,
             'boardChannel' => $this->boardChannel($room),
             'announcement' => $this->announcementPayload(),

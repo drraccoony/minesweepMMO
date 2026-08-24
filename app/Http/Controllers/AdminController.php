@@ -415,9 +415,14 @@ class AdminController extends Controller
                 'timeout' => 3,
             ]);
 
-            $result = $pusher->getChannels(['info' => 'subscription_count']);
-            foreach ($result->channels as $name => $info) {
-                $count = $info->subscription_count ?? 0;
+            // Call the REST API directly (rather than Pusher::getChannels()) and
+            // request an associative array: when there are zero occupied
+            // channels, Reverb responds with "channels":[] rather than "channels":{},
+            // which decodes to a PHP array and crashes getChannels()'s
+            // get_object_vars() call on it.
+            $result = $pusher->get('/channels', ['info' => 'subscription_count'], true);
+            foreach ($result['channels'] ?? [] as $name => $info) {
+                $count = $info['subscription_count'] ?? 0;
                 $channels[] = ['name' => $name, 'subscriptions' => $count];
                 $totalSubscriptions += $count;
             }

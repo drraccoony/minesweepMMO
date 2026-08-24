@@ -34,7 +34,7 @@
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);window.MY_GRAVATAR_URL = @json($myGravatar ?? null);</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.GAME_IDLE_TIMEOUT = {{ $idleTimeout }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);window.MY_GRAVATAR_URL = @json($myGravatar ?? null);</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -158,6 +158,37 @@
             </div>
             <p id="announcement-modal-lock-note" class="hidden text-xs text-amber-400 mt-3 items-center gap-1.5">
                 <i class="fa-solid fa-lock"></i> The gameboard is locked until this event starts.
+            </p>
+        </div>
+    </div>
+
+    {{-- Idle / "Are you still there?" modal --}}
+    <div id="idle-modal"
+         class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6 text-center">
+            <div class="text-4xl mb-3">💤</div>
+            <h2 class="text-xl font-bold text-white mb-2">Are you still there?</h2>
+            <p class="text-slate-400 text-sm mb-6">
+                You've been idle for a while, so we disconnected your live connection to free up a spot for other players.
+            </p>
+            <button id="btn-idle-im-here"
+                class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold transition">
+                I'm here!
+            </button>
+        </div>
+    </div>
+
+    {{-- Server full modal — shown when Reverb rejects the connection over its connection quota --}}
+    <div id="server-full-modal"
+         class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6 text-center">
+            <div class="text-4xl mb-3">🚦</div>
+            <h2 class="text-xl font-bold text-white mb-2">Server is full</h2>
+            <p class="text-slate-400 text-sm mb-4">
+                All player slots are taken right now. We'll keep trying to find you an open spot.
+            </p>
+            <p class="text-sm text-slate-500">
+                Retrying in <span id="server-full-countdown" class="text-emerald-400 font-mono font-bold tabular-nums">10</span>s…
             </p>
         </div>
     </div>

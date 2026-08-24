@@ -57,6 +57,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Idle timeout
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds of client-side inactivity (no mouse/keyboard/touch
+    | input) before the "Are you still there?" modal appears and the
+    | player's Reverb WebSocket connection is disconnected to free up a
+    | connection slot. Set GAME_IDLE_TIMEOUT in your .env to override.
+    | Default: 300 (5 minutes)
+    |
+    */
+    'idle_timeout' => (int) env('GAME_IDLE_TIMEOUT', 300),
+
+    /*
+    |--------------------------------------------------------------------------
     | Mine hit cooldown
     |--------------------------------------------------------------------------
     |
