@@ -57,6 +57,27 @@ class Player extends Model
     }
 
     /**
+     * The Gravatar image URL for the given email, or null if no email was given.
+     * Uses `d=404` so the caller can fall back to the colored-initial avatar via
+     * the <img>'s onerror handler when the email has no matching Gravatar.
+     */
+    public static function gravatarUrlFor(?string $email, int $size = 80): ?string
+    {
+        if (! $email) {
+            return null;
+        }
+
+        $hash = md5(strtolower(trim($email)));
+
+        return "https://www.gravatar.com/avatar/{$hash}?s={$size}&d=404";
+    }
+
+    public function gravatarUrl(int $size = 80): ?string
+    {
+        return static::gravatarUrlFor($this->email, $size);
+    }
+
+    /**
      * Readable text color (#0f172a or #ffffff) for a background of the given hex color.
      * Mirrors the isLightColor() contrast formula used client-side in game.js.
      */

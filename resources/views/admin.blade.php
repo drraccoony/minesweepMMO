@@ -78,6 +78,23 @@
                 <p class="text-xs text-slate-500 mt-2 font-mono">{{ number_format($summary['achievements_count']) }} total</p>
             </a>
 
+            <a href="{{ route('admin.reports') }}"
+               class="group bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl transition
+                      hover:border-red-600/60 hover:bg-slate-800/80">
+                <div class="flex items-center gap-2 mb-1">
+                    <i class="fa-solid fa-flag text-red-400"></i>
+                    <h2 class="text-base font-semibold text-slate-100 group-hover:text-white transition">Reports</h2>
+                </div>
+                <p class="text-sm text-slate-400">Review player reports — dismiss or ban.</p>
+                <p class="text-xs text-slate-500 mt-2 font-mono">
+                    @if ($summary['pending_reports_count'] > 0)
+                        <span class="text-red-400">● {{ number_format($summary['pending_reports_count']) }} pending</span>
+                    @else
+                        No pending reports
+                    @endif
+                </p>
+            </a>
+
             <a href="{{ route('admin.players') }}"
                class="group bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-xl transition
                       hover:border-sky-600/60 hover:bg-slate-800/80">

@@ -7,6 +7,7 @@ use App\Models\Achievement;
 use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
+use App\Models\Report;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -34,6 +35,7 @@ class AdminController extends Controller
                 'previous_games_count' => GameBoard::whereNull('slug')->where('is_current', false)->count(),
                 'announcement_active' => Cache::has('minesweeper:announcement'),
                 'achievements_count' => Achievement::count(),
+                'pending_reports_count' => Report::where('status', 'pending')->count(),
             ];
         }
 
@@ -525,5 +527,55 @@ class AdminController extends Controller
         $achievement->delete();
 
         return redirect()->route('admin.achievements')->with('success', "Achievement \"{$name}\" deleted.");
+    }
+
+    public function reports(): View|RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            return redirect()->route('admin');
+        }
+
+        $reports = Report::with(['reportedPlayer', 'reporterPlayer'])
+            ->orderByRaw("(status = 'pending') desc")
+            ->orderByDesc('created_at')
+            ->get();
+
+        return view('admin-reports', ['reports' => $reports]);
+    }
+
+    public function dismissReport(Request $request, Report $report): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $report->update(['status' => 'dismissed', 'reviewed_at' => now()]);
+
+        return redirect()->route('admin.reports')->with('success', 'Report dismissed.');
+    }
+
+    /**
+     * Ban the reported player and resolve every other pending report against them too.
+     */
+    public function banReportedPlayer(Request $request, Report $report): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $player = $report->reportedPlayer;
+        if (! $player) {
+            return redirect()->route('admin.reports')->withErrors(['report' => 'Reported player no longer exists.']);
+        }
+
+        $player->is_banned = true;
+        $player->save();
+
+        $resolvedCount = Report::where('reported_player_id', $player->id)
+            ->where('status', 'pending')
+            ->update(['status' => 'banned', 'reviewed_at' => now()]);
+
+        return redirect()->route('admin.reports')->with('success',
+            "{$player->username} banned. {$resolvedCount} pending report(s) resolved.");
     }
 }

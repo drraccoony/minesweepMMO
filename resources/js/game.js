@@ -2157,6 +2157,7 @@ function updatePlayerHUD() {
     btn.style.background = color;
     btn.style.color      = isLightColor(color) ? '#0f172a' : '#ffffff';
     btn.classList.remove('hidden');
+    if (!btn.querySelector('img')) applyGravatar(btn, window.MY_GRAVATAR_URL);
 
     // Show the "Create Private Game" button once the player is logged in (if enabled)
     if (state.privateRoomsEnabled) {
@@ -2322,6 +2323,19 @@ function hideOnboarding() {
 
 // ─── Profile panel ────────────────────────────────────────────────────────────
 
+// Overlays a Gravatar image on a colored-initial avatar element (which must already
+// have `relative overflow-hidden`). Falls back to the initial/color underneath if
+// the image 404s (no Gravatar for that email) or fails to load.
+function applyGravatar(el, gravatarUrl) {
+    if (!gravatarUrl) return;
+    const img = document.createElement('img');
+    img.src = gravatarUrl;
+    img.alt = '';
+    img.className = 'absolute inset-0 w-full h-full object-cover';
+    img.onerror = () => img.remove();
+    el.appendChild(img);
+}
+
 function showProfile() {
     const saved = loadPlayerLocal();
     const name  = saved?.username ?? state.myPlayerName ?? '?';
@@ -2333,6 +2347,7 @@ function showProfile() {
         avatar.textContent      = name[0].toUpperCase();
         avatar.style.background = color;
         avatar.style.color      = isLightColor(color) ? '#0f172a' : '#ffffff';
+        applyGravatar(avatar, window.MY_GRAVATAR_URL);
     }
     const uEl = document.getElementById('profile-username');
     const pEl = document.getElementById('profile-password');
@@ -2947,10 +2962,11 @@ async function openPlayersModal() {
 
             // Avatar
             const avatar = document.createElement('div');
-            avatar.className = 'w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0';
+            avatar.className = 'relative overflow-hidden w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0';
             avatar.textContent      = p.username[0].toUpperCase();
             avatar.style.background = p.color;
             avatar.style.color      = isLightColor(p.color) ? '#0f172a' : '#ffffff';
+            applyGravatar(avatar, p.gravatar);
 
             // Name
             const nameEl = document.createElement('div');
@@ -3017,10 +3033,11 @@ async function openPlayersModal() {
             row.addEventListener('click', () => { window.location.href = `/player/${encodeURIComponent(p.username)}`; });
 
             const avatar = document.createElement('div');
-            avatar.className = 'w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0';
+            avatar.className = 'relative overflow-hidden w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0';
             avatar.textContent      = p.username[0].toUpperCase();
             avatar.style.background = p.color;
             avatar.style.color      = isLightColor(p.color) ? '#0f172a' : '#ffffff';
+            applyGravatar(avatar, p.gravatar);
 
             const info = document.createElement('div');
             info.className = 'flex-1 min-w-0';

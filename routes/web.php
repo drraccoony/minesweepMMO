@@ -29,6 +29,7 @@ Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
 Route::post('/player/color', [PlayerController::class, 'changeColor'])->middleware('banned');
 Route::post('/player/password', [PlayerController::class, 'changePassword'])->middleware('banned');
 Route::post('/player/forgot-password', [PlayerController::class, 'forgotPassword']);
+Route::post('/player/{username}/report', [PlayerController::class, 'report'])->name('player.report');
 
 // ─── Private rooms ────────────────────────────────────────────────────────────
 Route::post('/room', [GameController::class, 'createRoom'])->middleware('banned');
@@ -82,3 +83,7 @@ Route::get('/admin/achievements', [AdminController::class, 'achievements'])->nam
 Route::post('/admin/achievements', [AdminController::class, 'storeAchievement'])->name('admin.achievements.store');
 Route::post('/admin/achievements/{achievement}/update', [AdminController::class, 'updateAchievement'])->name('admin.achievements.update');
 Route::post('/admin/achievements/{achievement}/delete', [AdminController::class, 'deleteAchievement'])->name('admin.achievements.delete');
+
+Route::get('/admin/reports', [AdminController::class, 'reports'])->name('admin.reports');
+Route::post('/admin/reports/{report}/dismiss', [AdminController::class, 'dismissReport'])->name('admin.reports.dismiss');
+Route::post('/admin/reports/{report}/ban', [AdminController::class, 'banReportedPlayer'])->name('admin.reports.ban');

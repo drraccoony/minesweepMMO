@@ -67,8 +67,14 @@
                                 data-last-active="{{ $player->last_active_at ? $player->last_active_at->timestamp : '' }}"
                                 data-info-row="player-info-{{ $player->id }}">
                                 <td class="py-2 pr-3">
-                                    <span class="inline-block w-4 h-4 rounded-full border border-slate-600"
-                                          style="background:{{ $player->color }}"></span>
+                                    <span class="relative overflow-hidden inline-block w-4 h-4 rounded-full border border-slate-600"
+                                          style="background:{{ $player->color }}">
+                                        @if ($player->gravatarUrl(32))
+                                            <img src="{{ $player->gravatarUrl(32) }}" alt=""
+                                                 class="absolute inset-0 w-full h-full object-cover"
+                                                 onerror="this.remove()">
+                                        @endif
+                                    </span>
                                 </td>
                                 <td class="py-2 pr-3 max-w-32">
                                     <div class="flex items-center gap-1.5">

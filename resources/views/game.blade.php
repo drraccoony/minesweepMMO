@@ -34,7 +34,7 @@
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);window.MY_GRAVATAR_URL = @json($myGravatar ?? null);</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -94,7 +94,7 @@
             </button>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
-                class="hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
+                class="hidden relative overflow-hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
                 title="Your profile">
                 ?
             </button>
@@ -415,7 +415,7 @@
         <a id="profile-link" href="#"
            class="flex items-center gap-3 mb-4 rounded-lg hover:bg-slate-700/50 transition -mx-1 px-1 py-1">
             <div id="profile-avatar-large"
-                 class="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-xl shrink-0">
+                 class="relative overflow-hidden w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-xl shrink-0">
             </div>
             <div class="overflow-hidden">
                 <p id="profile-username" class="font-bold text-white truncate text-base"></p>

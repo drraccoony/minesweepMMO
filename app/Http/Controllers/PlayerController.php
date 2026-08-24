@@ -8,10 +8,12 @@ use App\Mail\PasswordChangedMail;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Achievement;
 use App\Models\Player;
+use App\Models\Report;
 use App\Rules\NotProfane;
 use App\Rules\ValidTurnstile;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -257,5 +259,44 @@ class PlayerController extends Controller
 
         // Always succeed — don't reveal whether the email exists
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Report a player for review by an admin. Anonymous visitors may report
+     * (their IP is recorded), but the acting session's own player is attached
+     * when they're logged in. Rate-limited per IP to deter spam.
+     */
+    public function report(Request $request, string $username): RedirectResponse
+    {
+        $reportedPlayer = Player::whereRaw('LOWER(username) = LOWER(?)', [$username])->firstOrFail();
+
+        $reporterId = session('player_id');
+        if ($reporterId && (int) $reporterId === $reportedPlayer->id) {
+            return back()->withErrors(['reason' => 'You can\'t report yourself.']);
+        }
+        if ($reporterId && Player::where('id', $reporterId)->where('is_banned', true)->exists()) {
+            return back()->withErrors(['reason' => 'Banned players cannot submit reports.']);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $rateLimitKey = 'report:'.$request->ip();
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 5)) {
+            return back()->withErrors(['reason' => 'Too many reports submitted — please try again later.']);
+        }
+        RateLimiter::hit($rateLimitKey, 3600);
+
+        Report::create([
+            'reported_player_id' => $reportedPlayer->id,
+            'reporter_player_id' => $reporterId,
+            'reporter_ip' => $request->ip(),
+            'reason' => $data['reason'],
+            'status' => 'pending',
+        ]);
+
+        return redirect()->route('player.profile', ['username' => $reportedPlayer->username])
+            ->with('success', 'Report submitted. Thank you! Our team will review it.');
     }
 }

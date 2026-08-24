@@ -18,20 +18,51 @@
         Back to game
     </a>
 
+    {{-- Flash messages --}}
+    @if (session('success'))
+        <div class="mb-4 px-4 py-3 rounded-lg bg-emerald-900/60 border border-emerald-700 text-emerald-300 text-sm">
+            {{ session('success') }}
+        </div>
+    @endif
+    @if ($errors->any())
+        <div class="mb-4 px-4 py-3 rounded-lg bg-red-900/60 border border-red-700 text-red-300 text-sm">
+            <ul class="list-disc list-inside space-y-1">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     {{-- Player header --}}
     <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
-        <div class="flex items-center gap-4">
-            <span class="shrink-0 w-14 h-14 rounded-full border-4 border-slate-600 shadow-lg"
-                  style="background: {{ $player->color }}"></span>
-            <div class="min-w-0">
-                <h1 class="text-2xl font-bold text-slate-100 truncate">{{ $player->username }}</h1>
-                <p class="text-sm text-slate-400 mt-0.5">
-                    Joined {{ $player->created_at->diffForHumans() }}
-                    @if ($player->last_active_at)
-                        &middot; Last active {{ $player->last_active_at->diffForHumans() }}
+        <div class="flex items-start justify-between gap-4">
+            <div class="flex items-center gap-4 min-w-0">
+                <span class="relative overflow-hidden shrink-0 w-14 h-14 rounded-full border-4 border-slate-600 shadow-lg"
+                      style="background: {{ $player->color }}">
+                    @if ($player->gravatarUrl(112))
+                        <img src="{{ $player->gravatarUrl(112) }}" alt=""
+                             class="absolute inset-0 w-full h-full object-cover"
+                             onerror="this.remove()">
                     @endif
-                </p>
+                </span>
+                <div class="min-w-0">
+                    <h1 class="text-2xl font-bold text-slate-100 truncate">{{ $player->username }}</h1>
+                    <p class="text-sm text-slate-400 mt-0.5">
+                        Joined {{ $player->created_at->diffForHumans() }}
+                        @if ($player->last_active_at)
+                            &middot; Last active {{ $player->last_active_at->diffForHumans() }}
+                        @endif
+                    </p>
+                </div>
             </div>
+            @if (session('player_id') != $player->id)
+                <button type="button" id="btn-open-report"
+                    class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold
+                           bg-slate-700 hover:bg-red-900/60 text-slate-300 hover:text-red-300 border border-slate-600 hover:border-red-800 transition">
+                    <i class="fa-solid fa-flag"></i> Report
+                </button>
+            @endif
         </div>
     </div>
 
@@ -248,10 +279,58 @@
 
 </div>
 
+@if (session('player_id') != $player->id)
+    {{-- Report modal --}}
+    <div id="report-modal"
+         class="{{ $errors->any() ? '' : 'hidden' }} fixed inset-0 z-40 flex items-center justify-center bg-black/70 px-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-sm p-6">
+            <div class="flex items-center justify-between mb-1">
+                <h2 class="text-lg font-semibold text-slate-100">
+                    <i class="fa-solid fa-flag text-red-400 mr-1.5"></i> Report {{ $player->username }}
+                </h2>
+                <button type="button" id="btn-close-report" aria-label="Close"
+                    class="text-slate-400 hover:text-white transition text-xl leading-none">&times;</button>
+            </div>
+            <p class="text-slate-400 text-sm mb-4">
+                Tell us what happened. Our admins will review this report.
+            </p>
+            <form method="POST" action="{{ route('player.report', $player->username) }}">
+                @csrf
+                <textarea name="reason" rows="4" minlength="5" maxlength="500" required
+                    placeholder="e.g. Offensive username, griefing, cheating, suspected bot..."
+                    class="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm
+                           focus:outline-none focus:border-red-400 transition">{{ old('reason') }}</textarea>
+                <div class="flex items-center justify-end gap-2 mt-4">
+                    <button type="button" id="btn-cancel-report"
+                        class="px-4 py-1.5 rounded-lg text-sm font-semibold bg-slate-700 hover:bg-slate-600 text-white transition">
+                        Cancel
+                    </button>
+                    <button type="submit"
+                        class="px-4 py-1.5 rounded-lg text-sm font-semibold bg-red-700 hover:bg-red-600 text-white transition">
+                        Submit Report
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+@endif
+
 <script>
     document.getElementById('toggle-locked-achievements')?.addEventListener('change', (e) => {
         document.getElementById('locked-achievements')?.classList.toggle('hidden', !e.target.checked);
     });
+
+    (function () {
+        const modal = document.getElementById('report-modal');
+        if (!modal) return;
+        const open  = () => modal.classList.remove('hidden');
+        const close = () => modal.classList.add('hidden');
+        document.getElementById('btn-open-report')?.addEventListener('click', open);
+        document.getElementById('btn-close-report')?.addEventListener('click', close);
+        document.getElementById('btn-cancel-report')?.addEventListener('click', close);
+        modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    })();
 </script>
 
 </body>

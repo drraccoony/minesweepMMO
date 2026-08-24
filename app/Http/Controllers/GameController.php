@@ -35,7 +35,24 @@ class GameController extends Controller
             'boardChannel' => $this->boardChannel($room),
             'announcement' => $this->announcementPayload(),
             'unlockedAchievements' => $this->handleAchievementUnlocks($request),
+            'myGravatar' => $this->myGravatarUrl(),
         ]);
+    }
+
+    /**
+     * The joined player's Gravatar URL (for their own profile panel avatar), or null.
+     * Resolved server-side so the client never needs the raw email address.
+     */
+    private function myGravatarUrl(): ?string
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return null;
+        }
+
+        $email = Player::where('id', $playerId)->value('email');
+
+        return Player::gravatarUrlFor($email, 96);
     }
 
     /**
@@ -943,9 +960,9 @@ class GameController extends Controller
                 ->orderByDesc('board_scores.score')
                 ->limit(5)
                 ->join('players', 'players.id', '=', 'board_scores.player_id')
-                ->select('board_scores.player_id as id', 'players.username', 'players.color', 'players.is_developer', 'board_scores.score')
+                ->select('board_scores.player_id as id', 'players.username', 'players.color', 'players.is_developer', 'players.email', 'board_scores.score')
                 ->get()
-                ->map(fn ($r) => ['id' => $r->id, 'username' => $r->username, 'color' => $r->color, 'is_developer' => (bool) $r->is_developer, 'score' => $r->score]);
+                ->map(fn ($r) => ['id' => $r->id, 'username' => $r->username, 'color' => $r->color, 'is_developer' => (bool) $r->is_developer, 'gravatar' => Player::gravatarUrlFor($r->email), 'score' => $r->score]);
 
             // My rank in this room
             $myRank = null;
@@ -959,13 +976,14 @@ class GameController extends Controller
 
             $players = Player::where('current_board_id', $boardId)
                 ->where('last_active_at', '>=', now()->subSeconds($ttl))
-                ->select(['id', 'username', 'color', 'is_developer', 'cursor_x', 'cursor_y'])
+                ->select(['id', 'username', 'color', 'is_developer', 'email', 'cursor_x', 'cursor_y'])
                 ->get()
                 ->map(fn ($p) => [
                     'id' => $p->id,
                     'username' => $p->username,
                     'color' => $p->color,
                     'is_developer' => $p->is_developer,
+                    'gravatar' => $p->gravatarUrl(),
                     'score' => $boardScores[$p->id] ?? 0,
                     'cursor_x' => $p->cursor_x,
                     'cursor_y' => $p->cursor_y,
@@ -982,13 +1000,14 @@ class GameController extends Controller
         $top5 = Player::where('is_banned', false)
             ->orderByDesc('score')
             ->limit(5)
-            ->select(['id', 'username', 'color', 'is_developer', 'score'])
+            ->select(['id', 'username', 'color', 'is_developer', 'email', 'score'])
             ->get()
             ->map(fn ($p) => [
                 'id' => $p->id,
                 'username' => $p->username,
                 'color' => $p->color,
                 'is_developer' => $p->is_developer,
+                'gravatar' => $p->gravatarUrl(),
                 'score' => $p->score,
             ]);
 
@@ -1005,7 +1024,7 @@ class GameController extends Controller
         $players = Player::where('last_active_at', '>=', now()->subSeconds($ttl))
             ->where('is_banned', false)
             ->whereNull('current_board_id')
-            ->select(['id', 'username', 'color', 'is_developer', 'score', 'cursor_x', 'cursor_y'])
+            ->select(['id', 'username', 'color', 'is_developer', 'email', 'score', 'cursor_x', 'cursor_y'])
             ->orderByDesc('score')
             ->get()
             ->map(fn ($p) => [
@@ -1013,6 +1032,7 @@ class GameController extends Controller
                 'username' => $p->username,
                 'color' => $p->color,
                 'is_developer' => $p->is_developer,
+                'gravatar' => $p->gravatarUrl(),
                 'score' => $p->score,
                 'cursor_x' => $p->cursor_x,
                 'cursor_y' => $p->cursor_y,
