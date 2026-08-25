@@ -50,10 +50,10 @@
                     <thead>
                         <tr class="text-left text-slate-400 border-b border-slate-700">
                             <th class="pb-2 pr-3"></th>
-                            <th class="pb-2 pr-3 w-32">Username</th>
-                            <th class="pb-2 pr-3 text-right">Score</th>
-                            <th class="pb-2 pr-3 text-right">Flags</th>
-                            <th class="pb-2 pr-3 text-right">Rounds</th>
+                            <th class="pb-2 pr-3 w-full">Username</th>
+                            <th class="pb-2 pr-3 w-48 text-right">Score</th>
+                            <th class="pb-2 pr-3 w-16 text-right">Flags</th>
+                            <th class="pb-2 pr-3 w-20 text-right">Rounds</th>
                             <th class="pb-2 w-px whitespace-nowrap"></th>
                         </tr>
                     </thead>
@@ -67,16 +67,16 @@
                                 data-last-active="{{ $player->last_active_at ? $player->last_active_at->timestamp : '' }}"
                                 data-info-row="player-info-{{ $player->id }}">
                                 <td class="py-2 pr-3">
-                                    <span class="relative overflow-hidden inline-block w-4 h-4 rounded-full border border-slate-600"
+                                    <span class="relative overflow-hidden inline-block w-8 h-8 rounded-full border border-slate-600"
                                           style="background:{{ $player->color }}">
-                                        @if ($player->gravatarUrl(32))
-                                            <img src="{{ $player->gravatarUrl(32) }}" alt=""
+                                        @if ($player->gravatarUrl(64))
+                                            <img src="{{ $player->gravatarUrl(64) }}" alt=""
                                                  class="absolute inset-0 w-full h-full object-cover"
                                                  onerror="this.remove()">
                                         @endif
                                     </span>
                                 </td>
-                                <td class="py-2 pr-3 max-w-32">
+                                <td class="py-2 pr-3">
                                     <div class="flex items-center gap-1.5">
                                         <a href="{{ route('player.profile', ['username' => $player->username]) }}"
                                            class="font-medium text-slate-100 hover:text-emerald-400 transition truncate block"
@@ -100,12 +100,12 @@
                                     <div class="text-xs text-slate-500/70">active {{ $player->last_active_at->diffForHumans() }}</div>
                                     @endif
                                 </td>
-                                <td class="py-2 pr-3 text-right tabular-nums font-mono">
+                                <td class="py-2 pr-3 w-48 text-right tabular-nums font-mono whitespace-nowrap">
                                     <div class="text-emerald-400">{{ number_format($player->score) }}</div>
                                     <div class="text-xs text-slate-500">{{ number_format($player->lifetime_score) }} lifetime</div>
                                 </td>
-                                <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ $flagCounts[$player->id] ?? 0 }}</td>
-                                <td class="py-2 pr-3 text-right tabular-nums text-slate-300">{{ number_format($player->games_played) }}</td>
+                                <td class="py-2 pr-3 w-16 text-right tabular-nums text-slate-300">{{ $flagCounts[$player->id] ?? 0 }}</td>
+                                <td class="py-2 pr-3 w-20 text-right tabular-nums text-slate-300">{{ number_format($player->games_played) }}</td>
                                 <td class="py-2 w-px whitespace-nowrap">
                                     <div class="flex items-center gap-1.5 justify-end">
                                         <button type="button"
@@ -155,6 +155,15 @@
                                                     {{ $player->is_banned ? 'Unban' : 'Ban' }}
                                                 </button>
                                             </form>
+                                            <form method="POST" action="{{ route('admin.delete-player') }}"
+                                                  onsubmit="return confirm('Permanently delete {{ addslashes($player->username) }}? This cannot be undone.')">
+                                                @csrf
+                                                <input type="hidden" name="player_id" value="{{ $player->id }}">
+                                                <button type="submit"
+                                                        class="w-full text-left px-3 py-1.5 text-xs font-semibold text-red-400 hover:bg-red-900/40 transition">
+                                                    Delete
+                                                </button>
+                                            </form>
                                         </div>
                                     </div>
                                 </td>
@@ -163,6 +172,8 @@
                                 <td></td>
                                 <td colspan="5" class="pb-2 pr-3">
                                     <div class="bg-slate-900 rounded-lg px-3 py-2 text-xs text-slate-400 space-y-1">
+                                        <p><span class="text-slate-500">Email:</span>
+                                            <span class="font-mono text-slate-300">{{ $player->email ?? '—' }}</span></p>
                                         <p><span class="text-slate-500">Last known IP:</span>
                                             <span class="font-mono text-slate-300">{{ $player->last_ip ?? '—' }}</span></p>
                                         <p class="break-all"><span class="text-slate-500">User agent:</span>

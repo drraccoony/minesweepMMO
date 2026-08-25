@@ -107,6 +107,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Username change cooldown
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds a player must wait between username changes.
+    | Set GAME_USERNAME_CHANGE_COOLDOWN in your .env to override the default.
+    | Default: 1800 (30 minutes)
+    |
+    */
+    'username_change_cooldown' => (int) env('GAME_USERNAME_CHANGE_COOLDOWN', 1800),
+
+    /*
+    |--------------------------------------------------------------------------
     | Mutation definitions
     |--------------------------------------------------------------------------
     |

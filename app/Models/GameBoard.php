@@ -6,13 +6,14 @@ use Illuminate\Database\Eloquent\Model;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'preview_slug', 'owner_id'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id'];
 
     protected $casts = [
         'mines' => 'array',   // [idx, ...]
         'revealed' => 'array',   // [[idx, count], ...]
         'flagged' => 'array',   // [[idx, player_id], ...]
         'mutations' => 'array',   // ['hardcore', 'high_stakes', ...]
+        'chording_enabled' => 'boolean',
     ];
 
     // ─── Factory ─────────────────────────────────────────────────────────────

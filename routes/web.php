@@ -27,6 +27,7 @@ Route::get('/player/{username}', [PlayerController::class, 'profile'])->name('pl
 Route::post('/player/join', [PlayerController::class, 'join']);
 Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
 Route::post('/player/color', [PlayerController::class, 'changeColor'])->middleware('banned');
+Route::post('/player/username', [PlayerController::class, 'changeUsername'])->middleware('banned');
 Route::post('/player/password', [PlayerController::class, 'changePassword'])->middleware('banned');
 Route::post('/player/forgot-password', [PlayerController::class, 'forgotPassword']);
 Route::post('/player/{username}/report', [PlayerController::class, 'report'])->name('player.report');
@@ -39,11 +40,17 @@ Route::prefix('room/{room}')
     ->group(function () {
         Route::get('/', [GameController::class, 'index'])->name('room.show');
         Route::get('/state', [GameController::class, 'state']);
-        Route::middleware('banned')->group(function () {
+        Route::middleware(['banned', 'room-kick-check'])->group(function () {
             Route::post('/reveal/{x}/{y}', [GameController::class, 'revealInRoom'])->whereNumber(['x', 'y'])->middleware('board-lock');
             Route::post('/flag/{x}/{y}', [GameController::class, 'flagInRoom'])->whereNumber(['x', 'y'])->middleware('board-lock');
             Route::post('/chord/{x}/{y}', [GameController::class, 'chordInRoom'])->whereNumber(['x', 'y'])->middleware('board-lock');
             Route::post('/cursor', [GameController::class, 'cursor']);
+            Route::post('/end', [GameController::class, 'endRoom']);
+            Route::post('/delete', [GameController::class, 'deleteRoom']);
+            Route::post('/regenerate', [GameController::class, 'regenerateRoom']);
+            Route::post('/toggle-chording', [GameController::class, 'toggleRoomChording']);
+            Route::post('/kick', [GameController::class, 'kickFromRoom']);
+            Route::post('/rename', [GameController::class, 'renameRoom']);
         });
         Route::get('/players', [GameController::class, 'players']);
     });
@@ -67,6 +74,7 @@ Route::get('/admin/players', [AdminController::class, 'players'])->name('admin.p
 Route::post('/admin/reset-password', [AdminController::class, 'resetPassword'])->name('admin.reset-password');
 Route::post('/admin/toggle-developer', [AdminController::class, 'toggleDeveloper'])->name('admin.toggle-developer');
 Route::post('/admin/toggle-ban', [AdminController::class, 'toggleBan'])->name('admin.toggle-ban');
+Route::post('/admin/delete-player', [AdminController::class, 'deletePlayer'])->name('admin.delete-player');
 
 Route::get('/admin/previous-games', [AdminController::class, 'previousGames'])->name('admin.previous-games');
 Route::post('/admin/previous-games/{game}/preview', [AdminController::class, 'createPreviewLink'])

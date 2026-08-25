@@ -40,6 +40,7 @@ const state = {
     myLifetimeScore: 0,            // cumulative score across all games
     myRevealScore:  0,             // cells+milestone pts only (excludes end-game flag bonus)
     winFlagBonus:   null,          // null = unknown; number = pts from valid flags at game end
+    roomName:       null,          // this private room's display name, if the owner set one
 };
 
 // ─── Routing ─────────────────────────────────────────────────────────────────
@@ -213,6 +214,12 @@ function hexToRgb(hex) {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function escapeHtml(str) {
+    return str.replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+}
 
 function screenToCell(sx, sy) {
     return {
@@ -875,6 +882,9 @@ async function apiPost(url, body = null) {
     if (res.status === 403 && data?.reason === 'banned' && state.myPlayerId) {
         handleBanned();
     }
+    if (res.status === 403 && data?.reason === 'kicked') {
+        handleKicked();
+    }
     if (res.status === 403 && data?.reason === 'board_locked') {
         const unlockMs = data.unlock_at ? new Date(data.unlock_at).getTime() : announcementTargetMs;
         showToast(`🔒 Board unlocks in ${formatCountdown((unlockMs ?? 0) - Date.now())}`);
@@ -897,9 +907,24 @@ function handleBanned() {
     showOnboarding();
 }
 
+let handlingKick = false;
+
+// Room owner removed this player — leave the room (their account is untouched).
+function handleKicked() {
+    if (handlingKick) return;
+    handlingKick = true;
+    showToast('🚫 You were removed from this room.');
+    setTimeout(() => { window.location.href = '/'; }, 1200);
+}
+
+// 'won' = board fully cleared; 'ended' = the room owner ended the game early.
+function isGameOver() {
+    return state.status === 'won' || state.status === 'ended';
+}
+
 async function apiReveal(x, y) {
     if (!state.myPlayerId) return;
-    if (state.status === 'won') return;
+    if (isGameOver()) return;
     if (isTimedOut()) return;
     if (isBoardLocked()) {
         showToast(`🔒 Board unlocks in ${formatCountdown(announcementTargetMs - Date.now())}`);
@@ -961,7 +986,7 @@ async function apiReveal(x, y) {
 
 async function apiFlag(x, y) {
     if (!state.myPlayerId) return;
-    if (state.status === 'won') return;
+    if (isGameOver()) return;
     if (isTimedOut()) return;
     if (isBoardLocked()) {
         showToast(`🔒 Board unlocks in ${formatCountdown(announcementTargetMs - Date.now())}`);
@@ -1213,7 +1238,9 @@ async function loadState() {
     state.chordingEnabled     = data.chording_enabled      ?? true;
     state.mutations           = data.mutations              ?? [];
     state.privateRoomsEnabled = data.private_rooms_enabled ?? true;
+    state.roomName            = data.room_name              ?? null;
     updateMutationBadges();
+    syncRoomOwnerPanel();
     document.getElementById('btn-create-room')?.classList.toggle('hidden', !state.privateRoomsEnabled);
     state.myScore         = data.player?.score           ?? 0;
     state.myLifetimeScore = data.player?.lifetime_score  ?? 0;
@@ -1570,6 +1597,30 @@ function setupEcho() {
             updateHUD();
             // Score is reset to 0 on new game; update HUD if player is registered
             if (state.myPlayerId) updatePlayerHUD();
+        })
+        .listen('.room.ended', () => {
+            if (state.status === 'ended') return;
+            state.status = 'ended';
+            showToast('🏁 The room owner ended this game.');
+            updateHUD();
+        })
+        .listen('.room.chording_toggled', (e) => {
+            state.chordingEnabled = !!e.enabled;
+            syncRoomOwnerPanel();
+            showToast(state.chordingEnabled ? '✅ Chording enabled for this room' : '⚠️ Chording disabled for this room');
+        })
+        .listen('.room.renamed', (e) => {
+            state.roomName = e.name ?? null;
+            const badge = document.getElementById('hud-room-name');
+            if (badge) badge.textContent = state.roomName ? ` ${state.roomName}` : ' Private Room';
+            syncRoomOwnerPanel();
+        })
+        .listen('.room.player_kicked', (e) => {
+            if (e.playerId === state.myPlayerId) {
+                handleKicked();
+                return;
+            }
+            if (e.username) pushFeed('🚫', `${e.username} was removed from the room`, '#f87171');
         });
 }
 
@@ -1628,6 +1679,7 @@ function updateHUD() {
         new:     'Waiting for first click…',
         playing: 'Game Active',
         won:     'Board Cleared!',
+        ended:   'Game Ended',
     };
     document.getElementById('hud-status').textContent =
         labels[state.status] ?? state.status;
@@ -3148,6 +3200,25 @@ async function openPlayersModal() {
                 row.appendChild(jumpBtn);
             }
 
+            if (!isMe && window.IS_ROOM_OWNER) {
+                const kickBtn = document.createElement('button');
+                kickBtn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-red-900/70 hover:bg-red-800 text-red-200 text-xs font-semibold transition';
+                kickBtn.textContent = 'Kick';
+                kickBtn.addEventListener('click', async (e) => {
+                    e.stopPropagation();
+                    if (!confirm(`Remove ${p.username} from this room?`)) return;
+                    kickBtn.disabled = true;
+                    const data = await apiPost(`${API_PREFIX}/kick`, { player_id: p.id });
+                    if (!data.ok) {
+                        kickBtn.disabled = false;
+                        showToast('⚠️ Failed to remove player.');
+                        return;
+                    }
+                    row.remove();
+                });
+                row.appendChild(kickBtn);
+            }
+
             list.appendChild(row);
         }
     }
@@ -3279,6 +3350,45 @@ function setupHeatmap() {
     });
 }
 
+// ─── Mobile "more actions" menu ───────────────────────────────────────────────
+// On mobile the heatmap/players/help/create-room icons collapse into this
+// dropdown; from the `sm` breakpoint up it's a no-op (buttons render inline).
+
+function setupMoreMenu() {
+    const wrapper = document.getElementById('more-menu-wrapper');
+    const trigger = document.getElementById('btn-more');
+    const panel   = document.getElementById('more-menu');
+    if (!wrapper || !trigger || !panel) return;
+
+    const isOpen = () => !panel.classList.contains('hidden');
+
+    const open = () => {
+        panel.classList.remove('hidden');
+        trigger.setAttribute('aria-expanded', 'true');
+    };
+    const close = () => {
+        panel.classList.add('hidden');
+        trigger.setAttribute('aria-expanded', 'false');
+    };
+
+    trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        isOpen() ? close() : open();
+    });
+
+    // Close after any action inside the panel is chosen.
+    panel.addEventListener('click', (e) => {
+        if (e.target.closest('button')) close();
+    });
+
+    document.addEventListener('click', (e) => {
+        if (isOpen() && !wrapper.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') close();
+    });
+}
+
 // ─── Help modal ───────────────────────────────────────────────────────────────
 
 function setupHelp() {
@@ -3288,6 +3398,23 @@ function setupHelp() {
     if (!modal || !btnOpen) return;
 
     const open  = () => modal.classList.remove('hidden');
+    const close = () => modal.classList.add('hidden');
+
+    btnOpen.addEventListener('click', open);
+    if (btnClose) btnClose.addEventListener('click', close);
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+}
+
+// ─── About modal ────────────────────────────────────────────────────────────
+
+function setupAbout() {
+    const modal    = document.getElementById('about-modal');
+    const btnOpen  = document.getElementById('btn-open-about');
+    const btnClose = document.getElementById('btn-about-modal-close');
+    if (!modal || !btnOpen) return;
+
+    const open  = () => { hideProfile(); modal.classList.remove('hidden'); };
     const close = () => modal.classList.add('hidden');
 
     btnOpen.addEventListener('click', open);
@@ -3685,6 +3812,127 @@ function setupMobile() {
 
 // ─── Create Private Room ─────────────────────────────────────────────────────
 
+// ─── Room owner controls ────────────────────────────────────────────────────
+// Only wired up when the current player owns this private room
+// (the modal itself is only rendered server-side in that case).
+
+// Reflects current room state onto the owner-controls modal. Safe to call
+// even when the modal isn't in the DOM (non-owners) — every lookup no-ops.
+function syncRoomOwnerPanel() {
+    const chordBtn = document.getElementById('btn-room-chording-toggle');
+    if (chordBtn) {
+        chordBtn.textContent = state.chordingEnabled ? 'Enabled' : 'Disabled';
+        chordBtn.classList.toggle('bg-emerald-700', state.chordingEnabled);
+        chordBtn.classList.toggle('hover:bg-emerald-600', state.chordingEnabled);
+        chordBtn.classList.toggle('text-white', state.chordingEnabled);
+        chordBtn.classList.toggle('bg-slate-600', !state.chordingEnabled);
+        chordBtn.classList.toggle('hover:bg-slate-500', !state.chordingEnabled);
+        chordBtn.classList.toggle('text-slate-200', !state.chordingEnabled);
+    }
+    const nameInput = document.getElementById('room-owner-name');
+    if (nameInput && document.activeElement !== nameInput) {
+        nameInput.value = state.roomName ?? '';
+    }
+}
+
+function setupRoomOwner() {
+    if (!window.IS_ROOM_OWNER) return;
+
+    const modal          = document.getElementById('room-owner-modal');
+    const btnOpen        = document.getElementById('btn-room-owner');
+    const btnClose       = document.getElementById('btn-room-owner-close');
+    const copyBtn        = document.getElementById('room-owner-copy-btn');
+    const urlInput       = document.getElementById('room-owner-url');
+    const endBtn         = document.getElementById('btn-room-end');
+    const deleteBtn      = document.getElementById('btn-room-delete');
+    const nameInput      = document.getElementById('room-owner-name');
+    const nameSaveBtn    = document.getElementById('room-owner-name-save');
+    const chordToggleBtn = document.getElementById('btn-room-chording-toggle');
+    const regenerateBtn  = document.getElementById('btn-room-regenerate');
+    if (!modal || !btnOpen) return;
+
+    const open  = () => { modal.classList.remove('hidden'); syncRoomOwnerPanel(); };
+    const close = () => modal.classList.add('hidden');
+
+    btnOpen.addEventListener('click', open);
+    btnClose?.addEventListener('click', close);
+    modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+    copyBtn?.addEventListener('click', () => {
+        navigator.clipboard.writeText(urlInput.value).then(() => {
+            const orig = copyBtn.textContent;
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => { copyBtn.textContent = orig; }, 2000);
+        });
+    });
+
+    nameSaveBtn?.addEventListener('click', async () => {
+        nameSaveBtn.disabled = true;
+        const data = await apiPost(`${API_PREFIX}/rename`, { name: nameInput.value.trim() });
+        nameSaveBtn.disabled = false;
+        if (!data.ok) {
+            showToast('⚠️ Failed to rename the room — please try again.');
+            return;
+        }
+        state.roomName = data.name ?? null;
+        const badge = document.getElementById('hud-room-name');
+        if (badge) badge.textContent = state.roomName ? ` ${state.roomName}` : ' Private Room';
+        showToast('✅ Room name saved.');
+    });
+
+    chordToggleBtn?.addEventListener('click', async () => {
+        chordToggleBtn.disabled = true;
+        const data = await apiPost(`${API_PREFIX}/toggle-chording`);
+        chordToggleBtn.disabled = false;
+        if (!data.ok) {
+            showToast('⚠️ Failed to update chording — please try again.');
+            return;
+        }
+        state.chordingEnabled = data.enabled;
+        syncRoomOwnerPanel();
+    });
+
+    regenerateBtn?.addEventListener('click', async () => {
+        if (!confirm("Regenerate this board? Fresh mines will be shuffled in and everyone's score for this room resets to 0.")) return;
+        regenerateBtn.disabled = true;
+        const data = await apiPost(`${API_PREFIX}/regenerate`);
+        regenerateBtn.disabled = false;
+        if (!data.ok) {
+            showToast('⚠️ Failed to regenerate the board — please try again.');
+            return;
+        }
+        close();
+    });
+
+    endBtn?.addEventListener('click', async () => {
+        if (isGameOver()) return;
+        if (!confirm('End this game early? No one will be able to reveal cells after that.')) return;
+        endBtn.disabled = true;
+        const data = await apiPost(`${API_PREFIX}/end`);
+        endBtn.disabled = false;
+        if (!data.ok) {
+            showToast('⚠️ Failed to end the game — please try again.');
+            return;
+        }
+        state.status = 'ended';
+        updateHUD();
+        close();
+    });
+
+    deleteBtn?.addEventListener('click', async () => {
+        if (!confirm('Delete this room permanently? This cannot be undone.')) return;
+        deleteBtn.disabled = true;
+        const data = await apiPost(`${API_PREFIX}/delete`);
+        if (!data.ok) {
+            deleteBtn.disabled = false;
+            showToast('⚠️ Failed to delete the room — please try again.');
+            return;
+        }
+        window.location.href = '/';
+    });
+}
+
 function setupCreateRoom() {
     const overlay        = document.getElementById('create-room-overlay');
     if (!overlay) return; // Not present on room pages
@@ -3701,6 +3949,7 @@ function setupCreateRoom() {
     const openLink       = document.getElementById('room-open-link');
     const roomListSec    = document.getElementById('room-list-section');
     const roomList       = document.getElementById('room-list');
+    const roomListEmpty  = document.getElementById('room-list-empty');
     const roomNewBtn     = document.getElementById('room-new-btn');
     const roomFormFields = document.getElementById('room-form-fields');
 
@@ -3709,12 +3958,24 @@ function setupCreateRoom() {
         try {
             const res  = await fetch('/room/my-rooms', { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             const data = await res.json();
-            if (!data.ok || !data.rooms.length) {
+            if (!data.ok) {
                 roomListSec?.classList.add('hidden');
                 return;
             }
+
+            if (!data.rooms.length) {
+                roomList.innerHTML = '';
+                roomListEmpty?.classList.remove('hidden');
+                roomListEmpty?.classList.add('flex');
+                roomListSec?.classList.remove('hidden');
+                return;
+            }
+
+            roomListEmpty?.classList.add('hidden');
+            roomListEmpty?.classList.remove('flex');
             roomList.innerHTML = data.rooms.map(r => {
-                const label = `${r.width}×${r.height} · ${r.mine_count} mines`;
+                const dims  = `${r.width}×${r.height} · ${r.mine_count} mines`;
+                const label = r.name ? `${escapeHtml(r.name)} · ${dims}` : dims;
                 const badge = r.status === 'active'
                     ? '<span class="text-emerald-400">active</span>'
                     : `<span class="text-slate-500">${r.status}</span>`;
@@ -3839,9 +4100,12 @@ document.getElementById('btn-mutations-modal-close')?.addEventListener('click', 
 document.getElementById('hud-mutations')?.addEventListener('click', () => showMutationsModal(null));
 setupHeatmap();
 setupHelp();
+setupAbout();
+setupMoreMenu();
 setupMobile();
 setupScorePanel();
 setupCreateRoom();
+setupRoomOwner();
 loadMinimapSetting();
 loadCursorsSetting();
 loadEdgePulsesSetting();

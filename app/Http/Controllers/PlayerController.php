@@ -15,7 +15,10 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -56,13 +59,49 @@ class PlayerController extends Controller
 
         $unlockedAchievements = $player->achievements()->get()->keyBy('key');
         $achievements = Achievement::where('active', true)->orderBy('name')->get();
+        $gravatarBio = $this->fetchGravatarBio($player->email);
 
         return view('player.profile', compact(
             'player', 'boardScores',
             'gamesPlayed',
             'minesHit', 'bestScore', 'avgCells',
-            'achievements', 'unlockedAchievements'
+            'achievements', 'unlockedAchievements',
+            'gravatarBio'
         ));
+    }
+
+    /**
+     * The player's Gravatar "About Me" bio, or null if they have no email,
+     * no Gravatar profile, or it has no bio set. Cached for a few hours per
+     * email since this hits Gravatar's public profile API on a cache miss.
+     */
+    private function fetchGravatarBio(?string $email): ?string
+    {
+        if (! $email) {
+            return null;
+        }
+
+        $hash = hash('sha256', strtolower(trim($email)));
+
+        $bio = Cache::remember("gravatar-bio:{$hash}", now()->addHours(6), function () use ($hash) {
+            try {
+                $response = Http::timeout(4)->get("https://api.gravatar.com/v3/profiles/{$hash}");
+            } catch (\Throwable $e) {
+                Log::warning('Gravatar profile request failed.', ['message' => $e->getMessage()]);
+
+                return '';
+            }
+
+            if (! $response->successful()) {
+                return '';
+            }
+
+            // Cache an empty string (not null) on a miss so `remember` treats
+            // it as a real cached value instead of retrying on every request.
+            return trim((string) $response->json('description', ''));
+        });
+
+        return $bio !== '' ? $bio : null;
     }
 
     /**
@@ -148,6 +187,53 @@ class PlayerController extends Controller
         broadcast(new PlayerColorChanged($player->id, $player->username, $player->color));
 
         return response()->json(['ok' => true, 'color' => $player->color]);
+    }
+
+    /**
+     * Change the current player's username. Rate-limited to deter using
+     * frequent renames to dodge reports or confuse other players.
+     */
+    public function changeUsername(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $request->validate([
+            'username' => ['required', 'string', 'min:2', 'max:30', 'regex:/^[a-zA-Z0-9_\- ]+$/', new NotProfane],
+        ]);
+
+        $cooldown = config('game.username_change_cooldown', 1800);
+        $rateLimitKey = "minesweeper:username-change:{$playerId}";
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 1)) {
+            return response()->json([
+                'ok' => false,
+                'reason' => 'rate_limited',
+                'retry_after' => RateLimiter::availableIn($rateLimitKey),
+            ]);
+        }
+
+        $player = Player::find($playerId);
+        if (! $player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player'], 404);
+        }
+
+        // Case-insensitive uniqueness, excluding the player's own current row
+        // (so e.g. "Bob" -> "BOB" is allowed).
+        $taken = Player::whereRaw('LOWER(username) = LOWER(?)', [$request->username])
+            ->where('id', '!=', $player->id)
+            ->exists();
+        if ($taken) {
+            return response()->json(['ok' => false, 'reason' => 'username_taken'], 422);
+        }
+
+        $player->username = $request->username;
+        $player->save();
+
+        RateLimiter::hit($rateLimitKey, $cooldown);
+
+        return response()->json(['ok' => true, 'username' => $player->username]);
     }
 
     /**

@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureBoardUnlocked;
 use App\Http\Middleware\EnsureNotBanned;
+use App\Http\Middleware\EnsureNotKickedFromRoom;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'banned' => EnsureNotBanned::class,
             'board-lock' => EnsureBoardUnlocked::class,
+            'room-kick-check' => EnsureNotKickedFromRoom::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

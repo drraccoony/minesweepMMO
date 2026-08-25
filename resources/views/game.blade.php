@@ -34,7 +34,7 @@
     <meta property="twitter:url" content="{{ url('/') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.GAME_IDLE_TIMEOUT = {{ $idleTimeout }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);window.MY_GRAVATAR_URL = @json($myGravatar ?? null);</script>
+    <script>window.GAME_ZOOM_MIN = {{ $zoomMin }};window.GAME_ZOOM_MAX = {{ $zoomMax }};window.GAME_CURSOR_INTERVAL = {{ $cursorInterval }};window.GAME_CURSOR_TTL = {{ $cursorTtl }};window.GAME_IDLE_TIMEOUT = {{ $idleTimeout }};window.ROOM_SLUG = @json($roomSlug ?? null);window.BOARD_CHANNEL = @json($boardChannel ?? 'game');window.MUTATION_DEFS = @json(config('game.mutations'));window.ANNOUNCEMENT = @json($announcement ?? null);window.ACHIEVEMENTS_UNLOCKED = @json($unlockedAchievements ?? []);window.MY_GRAVATAR_URL = @json($myGravatar ?? null);window.IS_ROOM_OWNER = @json($isRoomOwner ?? false);</script>
     <style>
         @media (max-width: 639px) {
             .feed { max-width: min(180px, calc(50vw - 1.5rem)) !important; gap: 2px !important; }
@@ -47,59 +47,86 @@
     <canvas id="game-canvas" class="block touch-none"></canvas>
 
     {{-- HUD --}}
-    <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-3 px-4 py-2 bg-slate-900/90 backdrop-blur-xs border-b border-slate-700 text-sm font-mono z-10">
-        <span class="font-bold text-base text-emerald-400 shrink-0">MinesweepOnline</span>
-        <span id="hud-status"  class="text-slate-300 truncate">Loading…</span>
+    <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 py-2 bg-slate-900/90 backdrop-blur-xs border-b border-slate-700 text-sm font-mono z-20">
+        <span class="hidden sm:inline font-bold text-base text-emerald-400 shrink-0">MinesweepOnline</span>
+        <span id="hud-status"  class="hidden sm:inline text-slate-300 truncate min-w-0">Loading…</span>
         <span id="hud-cells"   class="text-slate-400 opacity-0 hidden sm:inline shrink-0"></span>
         <span id="hud-flags"   class="text-slate-400 opacity-0 hidden md:inline shrink-0"></span>
         {{-- Mutation pill — populated by JS, only visible for public game --}}
         <button id="hud-mutations" class="hidden items-center gap-1 shrink-0 text-xs border px-2 py-0.5 rounded-full whitespace-nowrap font-sans text-purple-300 border-purple-700/60 bg-purple-950/70 hover:bg-purple-900/70 transition" type="button"></button>
-        <div class="ml-auto flex items-center gap-2 shrink-0">
+        <div class="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
             {{-- Score display — hidden until player is registered --}}
             <span id="hud-score"
-                class="hidden text-lg font-mono text-emerald-400 shrink-0 tabular-nums cursor-pointer select-none"
+                class="hidden text-base sm:text-lg font-mono text-emerald-400 shrink-0 tabular-nums cursor-pointer select-none"
                 title="Click for score breakdown">
             </span>
             {{-- Private room indicator — shown when on a private room URL --}}
             @if(!empty($roomSlug))
-            <span class="text-xs bg-slate-700 text-slate-300 px-2 py-0.5 rounded-full shrink-0 select-none">
-                <i class="fa-solid fa-lock"></i> Private Room
+            <span class="text-xs bg-slate-700 text-slate-300 px-2 py-0.5 rounded-full shrink-0 select-none max-w-[40vw] sm:max-w-none truncate">
+                <i class="fa-solid fa-lock"></i><span id="hud-room-name" class="hidden sm:inline">{{ $roomName ? ' '.$roomName : ' Private Room' }}</span>
             </span>
             @endif
-            {{-- Create private game button — hidden until player is logged in; not shown inside a room --}}
-            @if(empty($roomSlug))
-            <button id="btn-create-room"
-                class="hidden w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
-                title="Create private game">
-                <i class="fa-solid fa-lock"></i>
-            </button>
-            @endif
-            {{-- Territory heatmap toggle --}}
-            <button id="btn-heatmap"
-                class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
-                title="Territory heatmap">
-                <i class="fa-solid fa-table-cells"></i>
-            </button>
-            {{-- Players button --}}
-            <button id="btn-players"
-                class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm"
-                title="Active players">
-                <i class="fa-solid fa-users"></i>
-            </button>
-            {{-- Help button --}}
-            <button id="btn-help"
-                class="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm font-bold"
-                title="How to play">
-                <i class="fa-solid fa-question"></i>
-            </button>
+            {{-- Action icons — collapse into a dropdown menu on mobile --}}
+            <div id="more-menu-wrapper" class="relative sm:contents">
+                {{-- Mobile trigger --}}
+                <button id="btn-more" type="button"
+                    class="sm:hidden w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 transition text-sm shrink-0"
+                    title="More actions" aria-haspopup="true" aria-expanded="false">
+                    <i class="fa-solid fa-ellipsis-vertical"></i>
+                </button>
+
+                {{-- Dropdown panel on mobile; transparent wrapper (buttons render inline) from sm: up --}}
+                <div id="more-menu"
+                     class="hidden sm:contents absolute right-0 top-full mt-2 w-56 bg-slate-800 border border-slate-600 rounded-xl shadow-2xl py-1.5 z-30">
+                    {{-- Create private game button — hidden until player is logged in; not shown inside a room --}}
+                    @if(empty($roomSlug))
+                    <button id="btn-create-room"
+                        class="hidden w-full sm:w-7 h-9 sm:h-7 sm:rounded-full rounded-lg flex items-center gap-2.5 sm:justify-center px-3 sm:px-0 text-slate-300 sm:text-slate-400 hover:bg-slate-700 hover:text-white transition text-sm shrink-0"
+                        title="Create private game">
+                        <i class="fa-solid fa-lock w-4 sm:w-auto text-center"></i>
+                        <span class="sm:hidden">Create private game</span>
+                    </button>
+                    @endif
+                    {{-- Territory heatmap toggle --}}
+                    <button id="btn-heatmap"
+                        class="w-full sm:w-7 h-9 sm:h-7 sm:rounded-full rounded-lg flex items-center gap-2.5 sm:justify-center px-3 sm:px-0 text-slate-300 sm:text-slate-400 hover:bg-slate-700 hover:text-white transition text-sm shrink-0"
+                        title="Territory heatmap">
+                        <i class="fa-solid fa-table-cells w-4 sm:w-auto text-center"></i>
+                        <span class="sm:hidden">Territory heatmap</span>
+                    </button>
+                    {{-- Players button --}}
+                    <button id="btn-players"
+                        class="w-full sm:w-7 h-9 sm:h-7 sm:rounded-full rounded-lg flex items-center gap-2.5 sm:justify-center px-3 sm:px-0 text-slate-300 sm:text-slate-400 hover:bg-slate-700 hover:text-white transition text-sm shrink-0"
+                        title="Active players">
+                        <i class="fa-solid fa-users w-4 sm:w-auto text-center"></i>
+                        <span class="sm:hidden">Active players</span>
+                    </button>
+                    {{-- Help button --}}
+                    <button id="btn-help"
+                        class="w-full sm:w-7 h-9 sm:h-7 sm:rounded-full rounded-lg flex items-center gap-2.5 sm:justify-center px-3 sm:px-0 text-slate-300 sm:text-slate-400 hover:bg-slate-700 hover:text-white transition text-sm sm:font-bold shrink-0"
+                        title="How to play">
+                        <i class="fa-solid fa-question w-4 sm:w-auto text-center"></i>
+                        <span class="sm:hidden">How to play</span>
+                    </button>
+                    {{-- Room owner controls — only shown to the player who created this private room --}}
+                    @if($isRoomOwner ?? false)
+                    <button id="btn-room-owner"
+                        class="w-full sm:w-7 h-9 sm:h-7 sm:rounded-full rounded-lg flex items-center gap-2.5 sm:justify-center px-3 sm:px-0 text-amber-300 hover:bg-slate-700 hover:text-amber-200 transition text-sm shrink-0"
+                        title="Room controls">
+                        <i class="fa-solid fa-crown w-4 sm:w-auto text-center"></i>
+                        <span class="sm:hidden">Room controls</span>
+                    </button>
+                    @endif
+                </div>
+            </div>
             {{-- Player avatar button — hidden until player is registered --}}
             <button id="player-avatar-btn"
-                class="hidden relative overflow-hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition"
+                class="hidden relative overflow-hidden w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm ring-2 ring-slate-600 hover:ring-white transition shrink-0"
                 title="Your profile">
                 ?
             </button>
             <button id="btn-join-from-spectate"
-                class="hidden px-3 py-1 rounded bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-semibold transition text-xs">
+                class="hidden px-3 py-1 rounded bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-semibold transition text-xs shrink-0">
                 Join
             </button>
         </div>
@@ -350,6 +377,12 @@
             <div id="room-list-section" class="hidden space-y-2">
                 <div class="text-xs text-slate-500 uppercase tracking-wide">Your rooms</div>
                 <div id="room-list" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5"></div>
+                {{-- Empty state — shown when the player has no private rooms yet --}}
+                <div id="room-list-empty" class="hidden flex-col items-center gap-1.5 py-4 text-center">
+                    <i class="fa-solid fa-lock text-slate-600 text-lg"></i>
+                    <p class="text-sm text-slate-400">No private games yet</p>
+                    <p class="text-xs text-slate-600">Create one below to play with friends.</p>
+                </div>
                 <div class="border-t border-slate-700"></div>
             </div>
 
@@ -411,6 +444,90 @@
                             class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition text-sm">
                         Close
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
+    {{-- Room Owner Controls modal --}}
+    @if($isRoomOwner ?? false)
+    <div id="room-owner-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-crown text-amber-400"></i> Room Controls
+                </h2>
+                <button id="btn-room-owner-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs text-slate-500 uppercase tracking-wide mb-1">Room name</label>
+                    <div class="flex gap-2">
+                        <input id="room-owner-name" type="text" maxlength="40" placeholder="Unnamed room"
+                               value="{{ $roomName ?? '' }}"
+                               class="flex-1 bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500 min-w-0">
+                        <button id="room-owner-name-save"
+                                class="shrink-0 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition text-sm">
+                            Save
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-500 uppercase tracking-wide mb-1">Invite link</label>
+                    <div class="flex gap-2">
+                        <input id="room-owner-url" type="text" readonly
+                               value="{{ route('room.show', ['room' => $roomSlug]) }}"
+                               class="flex-1 bg-slate-900 border border-slate-600 rounded px-3 py-2 text-emerald-400 text-sm font-mono focus:outline-none cursor-text min-w-0">
+                        <button id="room-owner-copy-btn"
+                                class="shrink-0 px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded transition text-sm">
+                            Copy
+                        </button>
+                    </div>
+                </div>
+
+                <div class="border-t border-slate-700 pt-4 space-y-3">
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <p class="text-sm font-medium text-slate-200">Chording</p>
+                            <p class="text-xs text-slate-500 mt-0.5">Allow chording in this room, independent of the public game's setting.</p>
+                        </div>
+                        <button id="btn-room-chording-toggle" type="button"
+                                class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-slate-600 hover:bg-slate-500 text-slate-200">
+                            &hellip;
+                        </button>
+                    </div>
+
+                    <div>
+                        <button id="btn-room-regenerate" type="button"
+                                class="w-full px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white font-semibold rounded transition text-sm">
+                            <i class="fa-solid fa-arrows-rotate mr-1"></i> Regenerate Board
+                        </button>
+                        <p class="text-xs text-slate-500 mt-1">Shuffles fresh mines onto the same size board and resets scores for this room.</p>
+                    </div>
+                </div>
+
+                <div class="border-t border-slate-700 pt-4 space-y-3">
+                    <div>
+                        <button id="btn-room-end" type="button"
+                                class="w-full px-4 py-2 bg-amber-900/50 hover:bg-amber-900 border border-amber-700 text-amber-200 font-semibold rounded transition text-sm">
+                            <i class="fa-solid fa-flag-checkered mr-1"></i> End Game Early
+                        </button>
+                        <p class="text-xs text-slate-500 mt-1">Marks this board as finished. No one can reveal cells after that.</p>
+                    </div>
+                    <div>
+                        <button id="btn-room-delete" type="button"
+                                class="w-full px-4 py-2 bg-red-950/60 hover:bg-red-900 border border-red-800 text-red-300 font-semibold rounded transition text-sm">
+                            <i class="fa-solid fa-trash mr-1"></i> Delete Room
+                        </button>
+                        <p class="text-xs text-slate-500 mt-1">Permanently deletes this room and its scores. This cannot be undone.</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -524,10 +641,17 @@
             class="w-full py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-300 text-sm transition mb-2">
             Switch Account
         </button>
-        <a href="{{ route('privacy') }}"
-            class="block text-center text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
-            Privacy Policy
-        </a>
+        <div class="flex items-center justify-center gap-2 text-center">
+            <button type="button" id="btn-open-about"
+                class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+                About
+            </button>
+            <span class="text-xs text-slate-700">&middot;</span>
+            <a href="{{ route('privacy') }}"
+                class="text-xs text-slate-500 hover:text-slate-300 underline underline-offset-2 transition">
+                Privacy Policy
+            </a>
+        </div>
 
     </div>
 
@@ -802,6 +926,21 @@
                     </div>
                 </div>
 
+                {{-- Trusting other players' flags --}}
+                <div>
+                    <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Other Players' Flags</p>
+                    <div class="bg-amber-950/60 border border-amber-800 rounded-xl px-4 py-3 flex items-start gap-3">
+                        <span class="text-base shrink-0 mt-0.5">🚩</span>
+                        <span class="text-amber-300 text-xs leading-relaxed">
+                            Anyone can place a flag, and not every player is right. A flag placed on a cell that
+                            <strong class="text-amber-200">isn't actually a mine will automatically fall off after 10 minutes</strong>,
+                            but until then it counts toward that number's flag total; and can make a cell look chord-ready when it isn't.
+                            An inexperienced player's bad flag can be your downfall: don't chord on a number just because the count matches;
+                            make sure you'd trust every flag around it yourself.
+                        </span>
+                    </div>
+                </div>
+
                 {{-- Account --}}
                 <div>
                     <p class="text-xs text-slate-500 uppercase tracking-wide mb-2">Your Account</p>
@@ -813,6 +952,55 @@
                     </div>
                 </div>
 
+            </div>
+        </div>
+    </div>
+
+    {{-- ─── About modal ──────────────────────────────────────────────────────── --}}
+    <div id="about-modal"
+         class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6">
+            <div class="flex items-center justify-between mb-5">
+                <h2 class="text-xl font-bold text-white">About</h2>
+                <button id="btn-about-modal-close"
+                    class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-xl leading-none">
+                    &times;
+                </button>
+            </div>
+            <p class="text-slate-300 text-sm leading-relaxed mb-5">
+                Minesweep Online was made by <strong class="text-white">Rico</strong>.
+            </p>
+            <a href="https://github.com/drraccoony" target="_blank" rel="noopener noreferrer"
+                class="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold transition mb-5">
+                <i class="fa-brands fa-github"></i> github.com/drraccoony
+            </a>
+            <div class="border-t border-slate-700 pt-4">
+                <p class="text-xs text-slate-500 uppercase tracking-wide mb-3">Tech Stack</p>
+                <div class="space-y-2 text-sm text-slate-300">
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-brands fa-laravel text-red-400 w-4 text-center"></i>
+                        <span><strong class="text-white">Laravel</strong> for the backend framework</span>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-database text-red-400 w-4 text-center"></i>
+                        <span><strong class="text-white">PostgreSQL</strong> for the database</span>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-tower-broadcast text-red-400 w-4 text-center"></i>
+                        <span><strong class="text-white">Reverb</strong> for real-time WebSockets</span>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-icons text-red-400 w-4 text-center"></i>
+                        <span><strong class="text-white">Font Awesome</strong> for the icons</span>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <i class="fa-solid fa-lightbulb text-red-400 w-4 text-center"></i>
+                        <span>Inspiration from
+                            <a href="https://m3o.io/" target="_blank" rel="noopener noreferrer"
+                                class="text-white underline underline-offset-2 hover:text-emerald-400 transition">m3o.io</a>
+                        </span>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

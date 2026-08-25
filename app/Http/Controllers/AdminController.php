@@ -84,8 +84,8 @@ class AdminController extends Controller
         }
 
         $data = $request->validate([
-            'width' => ['required', 'integer', 'min:10', 'max:500'],
-            'height' => ['required', 'integer', 'min:10', 'max:500'],
+            'width' => ['required', 'integer', 'min:10', 'max:1200'],
+            'height' => ['required', 'integer', 'min:10', 'max:1200'],
             'mine_pct' => ['required', 'numeric', 'min:1', 'max:90'],
             'mutations' => ['nullable', 'array'],
             'mutations.*' => ['in:hardcore,high_stakes,no_flagging,purists_wet_dream,fog_of_war,battle_royale'],
@@ -274,6 +274,21 @@ class AdminController extends Controller
         $label = $player->is_banned ? 'banned' : 'unbanned';
 
         return redirect()->route('admin.players')->with('success', "{$player->username} {$label}.");
+    }
+
+    public function deletePlayer(Request $request): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $request->validate(['player_id' => ['required', 'integer']]);
+
+        $player = Player::findOrFail($request->input('player_id'));
+        $username = $player->username;
+        $player->delete();
+
+        return redirect()->route('admin.players')->with('success', "{$username} deleted.");
     }
 
     public function resetPassword(Request $request): RedirectResponse

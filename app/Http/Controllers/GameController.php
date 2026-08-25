@@ -7,11 +7,17 @@ use App\Events\CellsRevealed;
 use App\Events\CursorMoved;
 use App\Events\GameReset;
 use App\Events\PlayerTimeout;
+use App\Events\RoomChordingToggled;
+use App\Events\RoomEnded;
+use App\Events\RoomPlayerKicked;
+use App\Events\RoomRenamed;
 use App\Jobs\AutoUnflagCell;
 use App\Models\Achievement;
 use App\Models\BoardScore;
 use App\Models\GameBoard;
 use App\Models\Player;
+use App\Models\RoomBan;
+use App\Rules\NotProfane;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,6 +32,15 @@ class GameController extends Controller
     {
         $room = $request->route('room');
 
+        $isRoomOwner = false;
+        $roomName = null;
+        if ($room) {
+            $board = GameBoard::where('slug', $room)->first(['owner_id', 'name']);
+            $playerId = session('player_id');
+            $isRoomOwner = $board && $playerId && (int) $board->owner_id === (int) $playerId;
+            $roomName = $board?->name;
+        }
+
         return view('game', [
             'zoomMin' => config('game.zoom_min'),
             'zoomMax' => config('game.zoom_max'),
@@ -33,6 +48,8 @@ class GameController extends Controller
             'cursorTtl' => config('game.cursor_ttl'),
             'idleTimeout' => config('game.idle_timeout'),
             'roomSlug' => $room,
+            'isRoomOwner' => $isRoomOwner,
+            'roomName' => $roomName,
             'boardChannel' => $this->boardChannel($room),
             'announcement' => $this->announcementPayload(),
             'unlockedAchievements' => $this->handleAchievementUnlocks($request),
@@ -232,9 +249,12 @@ class GameController extends Controller
             })() : null,
             'timeout_until' => $player ? Cache::get($this->timeoutKey($room, $player->id)) : null,
             'is_admin' => (bool) session('admin_authed', false),
-            'chording_enabled' => (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
+            'chording_enabled' => $room
+                ? (bool) $board->chording_enabled
+                : (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'private_rooms_enabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
             'mutations' => $room ? [] : ($board->mutations ?? []),
+            'room_name' => $room ? $board->name : null,
         ]);
     }
 
@@ -273,7 +293,7 @@ class GameController extends Controller
         $txResult = DB::transaction(function () use ($x, $y, $player, $room) {
             $board = $this->boardLockQuery($room)->lockForUpdate()->firstOrFail();
 
-            if ($board->status === 'won') {
+            if (in_array($board->status, ['won', 'ended'], true)) {
                 return ['result' => ['ok' => false, 'reason' => 'game_over']];
             }
             if ($x < 0 || $x >= $board->width || $y < 0 || $y >= $board->height) {
@@ -642,15 +662,21 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'no_session']);
         }
 
-        if (! Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true))) {
-            return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
-        }
-
         $room = $request->attributes->get('room') ?? $request->route('room');
         $channel = $this->boardChannel($room);
 
-        // Purist's Wet Dream mutation: chording always disabled regardless of global toggle
-        if (! $room) {
+        if ($room) {
+            // Private rooms have their own owner-controlled chording toggle,
+            // independent of the public game's admin-controlled one.
+            if (GameBoard::where('slug', $room)->value('chording_enabled') === false) {
+                return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
+            }
+        } else {
+            if (! Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true))) {
+                return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
+            }
+
+            // Purist's Wet Dream mutation: chording always disabled regardless of global toggle
             $boardCheck = GameBoard::current();
             if ($boardCheck->hasMutation('purists_wet_dream')) {
                 return response()->json(['ok' => false, 'reason' => 'chording_disabled']);
@@ -1076,9 +1102,10 @@ class GameController extends Controller
 
         $rooms = GameBoard::where('owner_id', $playerId)
             ->orderByDesc('created_at')
-            ->get(['slug', 'width', 'height', 'mine_count', 'status', 'created_at'])
+            ->get(['slug', 'name', 'width', 'height', 'mine_count', 'status', 'created_at'])
             ->map(fn ($b) => [
                 'slug' => $b->slug,
+                'name' => $b->name,
                 'width' => $b->width,
                 'height' => $b->height,
                 'mine_count' => $b->mine_count,
@@ -1087,6 +1114,211 @@ class GameController extends Controller
             ]);
 
         return response()->json(['ok' => true, 'rooms' => $rooms]);
+    }
+
+    /**
+     * Let a private room's owner end the game early. Marks the board 'ended',
+     * which blocks further reveals/flags/chords the same way a win does, and
+     * notifies everyone currently in the room over the socket.
+     */
+    public function endRoom(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $room = $request->route('room');
+
+        $txResult = DB::transaction(function () use ($room, $playerId) {
+            $board = $this->boardLockQuery($room)->lockForUpdate()->first();
+            if (! $board) {
+                return ['ok' => false, 'reason' => 'not_found'];
+            }
+            if ((int) $board->owner_id !== (int) $playerId) {
+                return ['ok' => false, 'reason' => 'not_owner'];
+            }
+            if (in_array($board->status, ['won', 'ended'], true)) {
+                return ['ok' => false, 'reason' => 'already_over'];
+            }
+
+            $board->status = 'ended';
+            $board->save();
+
+            return ['ok' => true];
+        });
+
+        if ($txResult['ok']) {
+            broadcast(new RoomEnded($this->boardChannel($room)));
+
+            return response()->json($txResult);
+        }
+
+        $status = match ($txResult['reason']) {
+            'not_found' => 404,
+            'not_owner' => 403,
+            default => 422,
+        };
+
+        return response()->json($txResult, $status);
+    }
+
+    /**
+     * Let a private room's owner permanently delete it, along with its scores.
+     */
+    public function deleteRoom(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $result = $this->authorizeRoomOwner($request->route('room'), $playerId);
+        if ($result instanceof JsonResponse) {
+            return $result;
+        }
+        $board = $result;
+
+        DB::transaction(function () use ($board) {
+            BoardScore::where('board_id', $board->id)->delete();
+            $board->delete();
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Let a private room's owner regenerate the board: same width, height,
+     * and mine count, freshly shuffled mines, scores for this room reset.
+     */
+    public function regenerateRoom(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $room = $request->route('room');
+        $result = $this->authorizeRoomOwner($room, $playerId);
+        if ($result instanceof JsonResponse) {
+            return $result;
+        }
+        $board = $result;
+
+        DB::transaction(function () use ($board) {
+            BoardScore::where('board_id', $board->id)->delete();
+            $board->update([
+                'mines' => [],
+                'revealed' => [],
+                'flagged' => [],
+                'status' => 'new',
+            ]);
+        });
+
+        broadcast(new GameReset($board->width, $board->height, $board->mine_count, $this->boardChannel($room)));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Let a private room's owner toggle chording on/off for that room only —
+     * independent of the public game's admin-controlled chording toggle.
+     */
+    public function toggleRoomChording(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $room = $request->route('room');
+        $result = $this->authorizeRoomOwner($room, $playerId);
+        if ($result instanceof JsonResponse) {
+            return $result;
+        }
+        $board = $result;
+
+        $board->chording_enabled = ! $board->chording_enabled;
+        $board->save();
+
+        broadcast(new RoomChordingToggled($this->boardChannel($room), $board->chording_enabled));
+
+        return response()->json(['ok' => true, 'enabled' => $board->chording_enabled]);
+    }
+
+    /**
+     * Let a private room's owner remove a player from that room. The kicked
+     * player keeps their account and can still play elsewhere — they just
+     * can no longer act in this room.
+     */
+    public function kickFromRoom(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $room = $request->route('room');
+        $result = $this->authorizeRoomOwner($room, $playerId);
+        if ($result instanceof JsonResponse) {
+            return $result;
+        }
+        $board = $result;
+
+        $data = $request->validate([
+            'player_id' => ['required', 'integer'],
+        ]);
+        $targetId = (int) $data['player_id'];
+
+        if ($targetId === (int) $board->owner_id) {
+            return response()->json(['ok' => false, 'reason' => 'cannot_kick_owner'], 422);
+        }
+
+        $target = Player::find($targetId);
+        if (! $target) {
+            return response()->json(['ok' => false, 'reason' => 'not_found'], 404);
+        }
+
+        RoomBan::firstOrCreate(['board_id' => $board->id, 'player_id' => $targetId]);
+
+        // Drop them out of the room's "active players" list immediately.
+        if ($target->current_board_id === $board->id) {
+            $target->update(['current_board_id' => null]);
+        }
+
+        broadcast(new RoomPlayerKicked($this->boardChannel($room), $targetId, $target->username));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Let a private room's owner set (or clear) a display name for it.
+     */
+    public function renameRoom(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $room = $request->route('room');
+        $result = $this->authorizeRoomOwner($room, $playerId);
+        if ($result instanceof JsonResponse) {
+            return $result;
+        }
+        $board = $result;
+
+        $data = $request->validate([
+            'name' => ['nullable', 'string', 'max:40', new NotProfane],
+        ]);
+
+        $name = isset($data['name']) ? trim($data['name']) : null;
+        $board->name = $name === '' ? null : $name;
+        $board->save();
+
+        broadcast(new RoomRenamed($this->boardChannel($room), $board->name));
+
+        return response()->json(['ok' => true, 'name' => $board->name]);
     }
 
     // ─── Room wrappers ───────────────────────────────────────────────────────────
@@ -1119,6 +1351,23 @@ class GameController extends Controller
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Load the room's board and verify the given player owns it. Returns the
+     * board on success, or an error JsonResponse the caller should return as-is.
+     */
+    private function authorizeRoomOwner(?string $room, int $playerId): GameBoard|JsonResponse
+    {
+        $board = $room ? GameBoard::where('slug', $room)->first() : null;
+        if (! $board) {
+            return response()->json(['ok' => false, 'reason' => 'not_found'], 404);
+        }
+        if ((int) $board->owner_id !== $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'not_owner'], 403);
+        }
+
+        return $board;
+    }
 
     /**
      * Return a query builder scoped to the correct board:

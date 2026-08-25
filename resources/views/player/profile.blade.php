@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $player->username }} — MinesweepOnline</title>
     @vite(['resources/css/app.css'])
 </head>
@@ -47,13 +48,48 @@
                     @endif
                 </span>
                 <div class="min-w-0">
-                    <h1 class="text-2xl font-bold text-slate-100 truncate">{{ $player->username }}</h1>
+                    @if (session('player_id') == $player->id)
+                        <div id="username-display" class="flex items-center gap-2">
+                            <h1 class="text-2xl font-bold text-slate-100 truncate">{{ $player->username }}</h1>
+                            <button type="button" id="btn-edit-username"
+                                class="shrink-0 text-slate-500 hover:text-emerald-400 transition"
+                                title="Change username">
+                                <i class="fa-solid fa-pen text-sm"></i>
+                            </button>
+                        </div>
+                        <div id="username-edit-form" class="hidden items-center gap-2 mt-0.5">
+                            <input id="username-input" type="text" minlength="2" maxlength="30"
+                                   value="{{ $player->username }}"
+                                   class="bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-white text-sm w-40
+                                          focus:outline-none focus:border-emerald-500">
+                            <button type="button" id="btn-save-username"
+                                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white transition">
+                                Save
+                            </button>
+                            <button type="button" id="btn-cancel-username"
+                                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition">
+                                Cancel
+                            </button>
+                        </div>
+                        <p id="username-error" class="hidden text-xs text-red-400 mt-1"></p>
+                    @else
+                        <h1 class="text-2xl font-bold text-slate-100 truncate">{{ $player->username }}</h1>
+                    @endif
                     <p class="text-sm text-slate-400 mt-0.5">
                         Joined {{ $player->created_at->diffForHumans() }}
                         @if ($player->last_active_at)
                             &middot; Last active {{ $player->last_active_at->diffForHumans() }}
                         @endif
                     </p>
+                    @if (session('player_id') == $player->id)
+                        <p class="text-xs text-slate-500 mt-1">
+                            <i class="fa-solid fa-circle-info"></i>
+                            Want a custom avatar? Set one up with
+                            <a href="https://gravatar.com" target="_blank" rel="noopener noreferrer"
+                               class="text-emerald-400 hover:text-emerald-300 underline">Gravatar</a>
+                            using the email on your account. It'll show up here automatically.
+                        </p>
+                    @endif
                 </div>
             </div>
             @if (session('player_id') != $player->id)
@@ -64,6 +100,12 @@
                 </button>
             @endif
         </div>
+
+        @if ($gravatarBio)
+            <p class="text-sm text-slate-300 leading-relaxed mt-4 pt-4 border-t border-slate-700">
+                {{ $gravatarBio }}
+            </p>
+        @endif
     </div>
 
     {{-- Stats --}}
@@ -173,6 +215,19 @@
                 </div>
             @endforeach
 
+            @if ($unlockedList->isEmpty())
+                <div class="text-center py-6">
+                    <i class="fa-solid fa-trophy text-2xl text-slate-600 mb-2"></i>
+                    <p class="text-sm text-slate-500">
+                        @if (session('player_id') == $player->id)
+                            No achievements unlocked yet. Keep playing to earn some!
+                        @else
+                            {{ $player->username }} hasn't unlocked any achievements yet.
+                        @endif
+                    </p>
+                </div>
+            @endif
+
             @if ($lockedVisible->isNotEmpty() || $lockedHiddenCount > 0)
                 <div id="locked-achievements" class="hidden space-y-2">
                     @foreach ($lockedVisible as $achievement)
@@ -238,10 +293,16 @@
                     <tr class="hover:bg-slate-700/30">
                         <td class="py-2 pr-4">
                             @if ($bs->board)
-                                <a href="{{ route('room.show', ['room' => $bs->board->slug]) }}"
-                                   class="text-emerald-400 hover:text-emerald-300 transition font-mono text-xs">
-                                    {{ $bs->board->width }}×{{ $bs->board->height }}
-                                </a>
+                                @if (session('player_id') == $player->id)
+                                    <a href="{{ route('room.show', ['room' => $bs->board->slug]) }}"
+                                       class="text-emerald-400 hover:text-emerald-300 transition font-mono text-xs">
+                                        {{ $bs->board->width }}×{{ $bs->board->height }}
+                                    </a>
+                                @else
+                                    <span class="text-slate-400 font-mono text-xs">
+                                        {{ $bs->board->width }}×{{ $bs->board->height }}
+                                    </span>
+                                @endif
                                 <span class="text-slate-500 text-xs ml-1">({{ number_format($bs->board->mine_count) }} mines)</span>
                             @else
                                 <span class="text-slate-500 text-xs">Deleted board</span>
@@ -330,6 +391,99 @@
         document.getElementById('btn-cancel-report')?.addEventListener('click', close);
         modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    })();
+
+    (function () {
+        const displayEl  = document.getElementById('username-display');
+        const formEl     = document.getElementById('username-edit-form');
+        const editBtn    = document.getElementById('btn-edit-username');
+        const saveBtn    = document.getElementById('btn-save-username');
+        const cancelBtn  = document.getElementById('btn-cancel-username');
+        const input      = document.getElementById('username-input');
+        const errorEl    = document.getElementById('username-error');
+        if (!editBtn || !formEl || !input) return;
+
+        const showError = (msg) => {
+            errorEl.textContent = msg;
+            errorEl.classList.remove('hidden');
+        };
+        const hideError = () => errorEl.classList.add('hidden');
+
+        const open = () => {
+            hideError();
+            input.value = displayEl.querySelector('h1').textContent;
+            displayEl.classList.add('hidden');
+            formEl.classList.remove('hidden');
+            formEl.classList.add('flex');
+            input.focus();
+            input.select();
+        };
+        const close = () => {
+            formEl.classList.add('hidden');
+            formEl.classList.remove('flex');
+            displayEl.classList.remove('hidden');
+        };
+
+        editBtn.addEventListener('click', open);
+        cancelBtn.addEventListener('click', close);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') close();
+            if (e.key === 'Enter') saveBtn.click();
+        });
+
+        saveBtn.addEventListener('click', async () => {
+            const username = input.value.trim();
+            const current  = displayEl.querySelector('h1').textContent;
+            if (!username || username === current) { close(); return; }
+
+            hideError();
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving…';
+
+            const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+            let data;
+            try {
+                const res = await fetch('/player/username', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({ username }),
+                });
+                data = await res.json();
+            } catch {
+                data = { ok: false, reason: 'network_error' };
+            }
+
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save';
+
+            if (!data.ok) {
+                const messages = {
+                    username_taken: 'That username is already taken.',
+                    rate_limited: 'You can only change your username occasionally — try again later.',
+                    no_session: 'Your session expired — please refresh the page.',
+                };
+                showError(messages[data.reason] ?? 'Could not update username — please try again.');
+                return;
+            }
+
+            // Keep the cached rejoin credentials (used by the game page) in sync.
+            try {
+                const raw = localStorage.getItem('minesweeper_player');
+                if (raw) {
+                    const saved = JSON.parse(raw);
+                    saved.username = data.username;
+                    localStorage.setItem('minesweeper_player', JSON.stringify(saved));
+                }
+            } catch { /* ignore malformed/inaccessible localStorage */ }
+
+            displayEl.querySelector('h1').textContent = data.username;
+            document.title = `${data.username} — MinesweepOnline`;
+            close();
+        });
     })();
 </script>
 
