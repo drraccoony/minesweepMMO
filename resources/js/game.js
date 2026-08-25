@@ -75,11 +75,11 @@ function recordCursor(playerId, cx, cy, color, username, isDeveloper = false) {
         cx, cy,
         prevCx:    existing ? existing.cx : cx,
         prevCy:    existing ? existing.cy : cy,
-        moveStart: moved ? Date.now() : (existing?.moveStart ?? null),
+        moveStart: performanceMode ? null : (moved ? Date.now() : (existing?.moveStart ?? null)),
         color, username, isDeveloper,
         lastSeen:  Date.now(),
     });
-    if (moved || isDeveloper) startCursorAnimLoop();
+    if (!performanceMode && (moved || isDeveloper)) startCursorAnimLoop();
     // Refresh render every second while any cursor is active, to expire them on time
     if (!cursorRefreshTimer) {
         cursorRefreshTimer = setInterval(() => {
@@ -257,6 +257,14 @@ const RIPPLE_RADIUS     = 10;    // cells (Euclidean)
 const RIPPLE_ANIM_MS    = 220;   // duration of a single cell's raise
 const RIPPLE_STAGGER_MS = 28;    // ms delay per unit of Euclidean distance from mine
 
+// Performance mode: below this cell size, skip the per-cell border stroke and
+// number text (the expensive parts of drawCell) in favor of a flat fillRect —
+// the same trick already used unconditionally below 2px. Zoomed out far,
+// thousands of cells can be on screen at once, so the per-cell stroke cost is
+// what actually makes panning/redraws feel sluggish; this trades that detail
+// away over a much wider zoomed-out range while the setting is on.
+const PERFORMANCE_FAST_CELL_PX = 20;
+
 // idx → absolute timestamp at which that cell's animation begins
 const revealAnims = new Map();
 let revealAnimFrame = null;
@@ -286,6 +294,7 @@ let heatmapLabelTimer   = null;
 let heatmapEnabled      = false;
 
 function scheduleFlagAnim(idx) {
+    if (performanceMode) return;
     flagAnims.set(idx, Date.now());
     if (!flagAnimFrame) {
         function loop() {
@@ -297,6 +306,7 @@ function scheduleFlagAnim(idx) {
 }
 
 function scheduleRippleAnims(mineIdx) {
+    if (performanceMode) return;
     const mx  = mineIdx % state.width;
     const my  = Math.floor(mineIdx / state.width);
     const now = Date.now();
@@ -329,7 +339,7 @@ function scheduleRippleAnims(mineIdx) {
 }
 
 function scheduleRevealAnims(cells, ox, oy) {
-    if (!cells.length) return;
+    if (!cells.length || performanceMode) return;
     const now = Date.now();
     for (const [idx] of cells) {
         const cx   = idx % state.width;
@@ -363,6 +373,29 @@ function isTimedOut() {
 
 // ─── Render ──────────────────────────────────────────────────────────────────
 
+/** Flat, no-border/no-text cell draw — cheap enough for thousands of cells per frame. */
+function drawCellFast(cx, cy, cellPx, now) {
+    const idx = cy * state.width + cx;
+    const sx  = cx * cellPx + pan.x;
+    const sy  = cy * cellPx + pan.y;
+    const exp = state.detonations.get(idx);
+    if (exp && now < exp) {
+        ctx.fillStyle = C.detonated;
+    } else if (state.revealed.has(idx)) {
+        if (heatmapEnabled) {
+            const rgb = revealedByRgb.get(idx);
+            ctx.fillStyle = rgb ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.85)` : '#94a3b8';
+        } else {
+            ctx.fillStyle = '#94a3b8';
+        }
+    } else if (state.flagged.has(idx)) {
+        ctx.fillStyle = state.flagged.get(idx).color ?? '#f97316';
+    } else {
+        ctx.fillStyle = C.unrevealed;
+    }
+    ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
+}
+
 function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = C.bg;
@@ -376,38 +409,27 @@ function render() {
 
     const now = Date.now();
 
+    // Below ~2px a cell is sub-pixel noise regardless of settings — always use
+    // the flat fast path and skip cursors/heatmap labels too.
     if (cellPx < 2) {
         for (let cy = y0; cy <= y1; cy++) {
-            for (let cx = x0; cx <= x1; cx++) {
-                const idx = cy * state.width + cx;
-                const sx  = cx * cellPx + pan.x;
-                const sy  = cy * cellPx + pan.y;
-                const exp = state.detonations.get(idx);
-                if (exp && now < exp) {
-                    ctx.fillStyle = C.detonated;
-                } else if (state.revealed.has(idx)) {
-                    if (heatmapEnabled) {
-                        const rgb = revealedByRgb.get(idx);
-                        ctx.fillStyle = rgb ? `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0.85)` : '#94a3b8';
-                    } else {
-                        ctx.fillStyle = '#94a3b8';
-                    }
-                } else if (state.flagged.has(idx)) {
-                    ctx.fillStyle = state.flagged.get(idx).color ?? '#f97316';
-                } else {
-                    ctx.fillStyle = C.unrevealed;
-                }
-                ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
-            }
+            for (let cx = x0; cx <= x1; cx++) drawCellFast(cx, cy, cellPx, now);
         }
         drawEdgePulses();
         renderMinimap();
         return;
     }
 
+    // Performance mode: use the flat fast path over a much wider zoomed-out
+    // range too, since that's where the per-cell border stroke in drawCell()
+    // starts costing the most (far more cells on screen). Cursors and heatmap
+    // labels still draw normally — only the per-cell detail is simplified.
+    const useFastCells = performanceMode && cellPx < PERFORMANCE_FAST_CELL_PX;
+
     for (let cy = y0; cy <= y1; cy++) {
         for (let cx = x0; cx <= x1; cx++) {
-            drawCell(cx, cy, cellPx, now);
+            if (useFastCells) drawCellFast(cx, cy, cellPx, now);
+            else drawCell(cx, cy, cellPx, now);
         }
     }
     drawCursors(cellPx, now);
@@ -2073,6 +2095,45 @@ function loadEdgePulsesSetting() {
     setEdgePulsesVisible(raw === null || raw === '1');
 }
 
+// ─── Performance mode — skips cell/cursor animations for low-power devices ───
+
+const PERFORMANCE_MODE_KEY = 'minesweeper_performance_mode';
+let performanceMode = false;
+
+function setPerformanceMode(enabled) {
+    performanceMode = enabled;
+
+    // Update toggle UI. Unlike the other quick-settings toggles (which default
+    // "on" and only ever need an inline override for the "off" state), this one
+    // defaults "off" with a permanent `bg-slate-600` base class — so the "on"
+    // state must also be driven by inline style, not a `bg-emerald-600` class
+    // toggle: that class and the base class have equal specificity, and the
+    // base class wins the cascade regardless of which was added to the
+    // element more recently, leaving the switch stuck grey when enabled.
+    const track = document.getElementById('setting-performance-track');
+    const thumb = document.getElementById('setting-performance-thumb');
+    if (track) track.style.backgroundColor = enabled ? '#059669' : '#475569';
+    if (thumb) thumb.classList.toggle('translate-x-5', enabled);
+
+    localStorage.setItem(PERFORMANCE_MODE_KEY, enabled ? '1' : '0');
+
+    if (enabled) {
+        // Drop any in-flight animations immediately so their RAF loops stop
+        // and every cell/cursor snaps straight to its final drawn state.
+        revealAnims.clear();
+        flagAnims.clear();
+        rippleAnims.clear();
+        for (const c of state.cursors.values()) c.moveStart = null;
+    }
+    render();
+}
+
+function loadPerformanceModeSetting() {
+    const raw = localStorage.getItem(PERFORMANCE_MODE_KEY);
+    // Default is off (null = first visit) — most devices don't need it.
+    setPerformanceMode(raw === '1');
+}
+
 /** True when cell (cx, cy) currently falls outside the visible viewport. */
 function isCellOffscreen(cx, cy) {
     const cellPx = CELL * zoom;
@@ -2772,6 +2833,11 @@ function setupOnboarding() {
     // Off-screen edge pulse toggle in settings
     document.getElementById('setting-edgepulse-label').addEventListener('click', () => {
         setEdgePulsesVisible(!edgePulsesVisible);
+    });
+
+    // Performance mode toggle in the "More settings" modal
+    document.getElementById('setting-performance-label')?.addEventListener('click', () => {
+        setPerformanceMode(!performanceMode);
     });
 
     // Click outside profile panel closes it
@@ -4136,6 +4202,7 @@ setupRoomOwner();
 loadMinimapSetting();
 loadCursorsSetting();
 loadEdgePulsesSetting();
+loadPerformanceModeSetting();
 loadIconThemeSetting();
 loadZoomStepSetting();
 loadState();

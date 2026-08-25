@@ -734,6 +734,21 @@
                     <span>Coarse</span>
                 </div>
             </div>
+            <div class="border-t border-slate-700 mt-4 pt-3">
+                <label id="setting-performance-label" class="flex items-center justify-between cursor-pointer select-none">
+                    <span>
+                        <span class="block text-sm text-slate-300">Performance Mode</span>
+                        <span class="block text-xs text-slate-600 mt-0.5">Turns off animations and simplifies rendering when zoomed out, for smoother play on older or slower devices.</span>
+                    </span>
+                    {{-- Toggle switch — default off --}}
+                    <div id="setting-performance-track"
+                         class="relative w-10 h-5 rounded-full transition-colors duration-200 bg-slate-600 shrink-0 ml-3">
+                        <div id="setting-performance-thumb"
+                             class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform duration-200">
+                        </div>
+                    </div>
+                </label>
+            </div>
         </div>
     </div>
 
