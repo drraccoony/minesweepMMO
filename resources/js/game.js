@@ -624,9 +624,9 @@ function drawCell(cx, cy, cellPx, now) {
     }
 
     // Chord-ready highlight: revealed numbered cell where adjacent flags == number
-    if (isRevealed && idx === hoverIdx && state.chordingEnabled) {
+    if (isRevealed && idx === hoverIdx && state.chordingEnabled && !state.mutations.includes('purists_wet_dream')) {
         const count = state.revealed.get(idx);
-        if (count > 0 && adjacentFlagCount(cx, cy) === count) {
+        if (count > 0 && adjacentFlagCount(cx, cy) === count && hasChordableNeighbor(cx, cy)) {
             ctx.fillStyle = 'rgba(52,211,153,0.18)';
             ctx.fillRect(sx, sy, cellPx, cellPx);
         }
@@ -1093,6 +1093,21 @@ function adjacentFlagCount(x, y) {
         }
     }
     return count;
+}
+
+/** True if at least one neighbour is unrevealed and unflagged — i.e. chording here would actually reveal something. */
+function hasChordableNeighbor(x, y) {
+    for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx, ny = y + dy;
+            if (nx >= 0 && nx < state.width && ny >= 0 && ny < state.height) {
+                const nIdx = ny * state.width + nx;
+                if (!state.revealed.has(nIdx) && !state.flagged.has(nIdx)) return true;
+            }
+        }
+    }
+    return false;
 }
 
 async function apiChord(x, y) {
