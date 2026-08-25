@@ -685,21 +685,21 @@
             <div class="border-t border-slate-700 mt-4 pt-3">
                 <p class="text-xs text-slate-500 mb-1 uppercase tracking-wide">Theme Support</p>
                 <p class="text-xs text-slate-600 mb-2">Changes the gameboard's icons &amp; colors.</p>
-                <div class="flex gap-2">
+                <div class="grid grid-cols-2 gap-2">
                     <button type="button" data-theme="classic"
-                        class="icon-theme-option flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        class="icon-theme-option py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
                         <span class="block text-lg mb-1">🚩 💥</span>
                         Classic
                         <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">Emoji icons</span>
                     </button>
                     <button type="button" data-theme="fontawesome"
-                        class="icon-theme-option flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        class="icon-theme-option py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
                         <span class="block text-lg mb-1"><i class="fa-solid fa-flag"></i> <i class="fa-solid fa-explosion"></i></span>
                         Font Awesome
                         <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">FA icons</span>
                     </button>
                     <button type="button" data-theme="windows"
-                        class="icon-theme-option flex-1 py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        class="icon-theme-option py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
                         <span class="flex items-center justify-center gap-1.5 mb-1">
                             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                                 <line x1="6" y1="2" x2="6" y2="13" stroke="#000" stroke-width="1.5"/>
@@ -719,6 +719,26 @@
                         </span>
                         Windows Classic
                         <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">Windows-style board</span>
+                    </button>
+                    <button type="button" data-theme="midnight"
+                        class="icon-theme-option py-2.5 rounded-lg border border-slate-600 text-slate-400 text-xs font-semibold transition">
+                        <span class="flex items-center justify-center gap-1.5 mb-1">
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="theme-swatch-midnight" x1="0" y1="0" x2="16" y2="16" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0" stop-color="#3a4a78"/>
+                                        <stop offset="1" stop-color="#29365a"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="16" height="16" rx="2" fill="url(#theme-swatch-midnight)"/>
+                            </svg>
+                            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                                <rect width="16" height="16" rx="2" fill="#141b30"/>
+                                <text x="8" y="12" text-anchor="middle" font-size="10" font-family="sans-serif" font-weight="700" fill="#5b8dff">1</text>
+                            </svg>
+                        </span>
+                        Midnight
+                        <span class="block text-[10px] normal-case font-normal text-slate-500 mt-0.5">Dark gradient board</span>
                     </button>
                 </div>
             </div>

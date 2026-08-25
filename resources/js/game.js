@@ -177,6 +177,31 @@ const PALETTE_MODERN = {
     ],
 };
 
+// A dark board where unrevealed cells carry a soft diagonal highlight (light
+// corner fading to a deeper tone) and revealed cells sit flatter and darker,
+// inverting PALETTE_MODERN's light-revealed/dark-unrevealed relationship.
+const PALETTE_MIDNIGHT = {
+    bg:           '#0a0f1f',
+    unrevealed:   '#29365a',
+    unrevealedHi: '#3a4a78',
+    unrevBorder:  '#4a5b8c',
+    revealed:     '#141b30',
+    revBorder:    '#232c4a',
+    flagBg:       '#7a2622',
+    detonated:    '#ff5b50',
+    numbers: [
+        null,
+        '#5b8dff',  // 1
+        '#34c37c',  // 2
+        '#ff6b60',  // 3
+        '#a98cff',  // 4
+        '#f2b155',  // 5
+        '#2dd4c8',  // 6
+        '#f4f6fd',  // 7
+        '#94a3b8',  // 8
+    ],
+};
+
 // Matches the original Windows Minesweeper's gray/beveled look and number colors.
 const PALETTE_CLASSIC = {
     bg:          '#808080',
@@ -527,6 +552,47 @@ function drawCellBorder(ctx, sx, sy, cellPx, raised) {
     ctx.fill();
 }
 
+// Small offscreen tile that carries the unrevealed-cell gradient (see
+// fillUnrevealedCell below). Cached and only rebuilt when the palette's
+// gradient colors actually change.
+let unrevealedTileCanvas = null;
+let unrevealedTileKey    = null;
+
+function getUnrevealedTile() {
+    const key = `${C.unrevealedHi}|${C.unrevealed}`;
+    if (unrevealedTileKey === key) return unrevealedTileCanvas;
+
+    const size = 64;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = size;
+    const tctx = tile.getContext('2d');
+    const g = tctx.createLinearGradient(0, 0, size, size);
+    g.addColorStop(0, C.unrevealedHi);
+    g.addColorStop(1, C.unrevealed);
+    tctx.fillStyle = g;
+    tctx.fillRect(0, 0, size, size);
+
+    unrevealedTileCanvas = tile;
+    unrevealedTileKey = key;
+    return tile;
+}
+
+// Fills an unrevealed cell: a flat fillRect for palettes without a highlight
+// tone, or (e.g. PALETTE_MIDNIGHT) a cached gradient tile stretched over the
+// cell. A first version built a fresh CanvasGradient per cell every frame via
+// createLinearGradient — fine for a few dozen cells, but with thousands on
+// screen at once (zoomed out on a large board) that per-cell allocation and
+// color-stop parsing tanked frame time. Blitting one small pre-rendered tile
+// with drawImage is effectively as cheap as a solid fillRect.
+function fillUnrevealedCell(sx, sy, cellPx) {
+    if (!C.unrevealedHi) {
+        ctx.fillStyle = C.unrevealed;
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+        return;
+    }
+    ctx.drawImage(getUnrevealedTile(), sx, sy, cellPx, cellPx);
+}
+
 function drawCell(cx, cy, cellPx, now) {
     const idx             = cy * state.width + cx;
     const sx              = cx * cellPx + pan.x;
@@ -558,8 +624,7 @@ function drawCell(cx, cy, cellPx, now) {
 
     // While still in the delay period, draw the cell as unrevealed and bail
     if (animPending) {
-        ctx.fillStyle = C.unrevealed;
-        ctx.fillRect(sx, sy, cellPx, cellPx);
+        fillUnrevealedCell(sx, sy, cellPx);
         drawCellBorder(ctx, sx, sy, cellPx, true);
         return;
     }
@@ -567,8 +632,7 @@ function drawCell(cx, cy, cellPx, now) {
     const animating = animScale < 1;
     if (animating) {
         // Paint the unrevealed background that shows through during the scale-in
-        ctx.fillStyle = C.unrevealed;
-        ctx.fillRect(sx, sy, cellPx, cellPx);
+        fillUnrevealedCell(sx, sy, cellPx);
         drawCellBorder(ctx, sx, sy, cellPx, true);
         // Scale from the cell centre and fade in
         ctx.save();
@@ -592,8 +656,7 @@ function drawCell(cx, cy, cellPx, now) {
                 const c1 = 1.70158, c3 = c1 + 1;
                 const scale = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
                 // Draw the plain unrevealed cell behind the scaling flag
-                ctx.fillStyle = C.unrevealed;
-                ctx.fillRect(sx, sy, cellPx, cellPx);
+                fillUnrevealedCell(sx, sy, cellPx);
                 drawCellBorder(ctx, sx, sy, cellPx, true);
                 ctx.save();
                 ctx.translate(sx + cellPx * 0.5, sy + cellPx * 0.5);
@@ -624,11 +687,18 @@ function drawCell(cx, cy, cellPx, now) {
     }
     // ─────────────────────────────────────────────────────────────────────────
 
-    if (isDet)           ctx.fillStyle = C.detonated;
-    else if (isRevealed) ctx.fillStyle = C.revealed;
-    else if (isFlagged)  ctx.fillStyle = state.flagged.get(idx).color ?? C.flagBg;
-    else                 ctx.fillStyle = C.unrevealed;
-    ctx.fillRect(sx, sy, cellPx, cellPx);
+    if (isDet) {
+        ctx.fillStyle = C.detonated;
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+    } else if (isRevealed) {
+        ctx.fillStyle = C.revealed;
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+    } else if (isFlagged) {
+        ctx.fillStyle = state.flagged.get(idx).color ?? C.flagBg;
+        ctx.fillRect(sx, sy, cellPx, cellPx);
+    } else {
+        fillUnrevealedCell(sx, sy, cellPx);
+    }
 
     // ── Heatmap territory tint ────────────────────────────────────────────────
     if (heatmapEnabled && isRevealed && !isDet && !isDetonatedFlag) {
@@ -1889,6 +1959,7 @@ const THEMES = {
     classic:     { icons: 'emoji',  palette: PALETTE_MODERN },
     fontawesome: { icons: 'fa',     palette: PALETTE_MODERN },
     windows:     { icons: 'sprite', palette: PALETTE_CLASSIC },
+    midnight:    { icons: 'emoji',  palette: PALETTE_MIDNIGHT },
 };
 
 // Board glyphs per icon set. "emoji" draws the emoji as before; "fa" draws a Font
