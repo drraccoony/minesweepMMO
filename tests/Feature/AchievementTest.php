@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Achievement;
+use App\Models\GameBoard;
 use App\Models\Player;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -18,6 +19,22 @@ class AchievementTest extends TestCase
             'username' => 'tester',
             'password' => Hash::make('12345'),
             'color' => '#3b82f6',
+        ]);
+    }
+
+    private function makeRoom(Player $owner, string $slug = 'testroom1'): GameBoard
+    {
+        return GameBoard::create([
+            'width' => 20,
+            'height' => 10,
+            'mine_count' => 10,
+            'mines' => [],
+            'revealed' => [],
+            'flagged' => [],
+            'status' => 'playing',
+            'is_current' => false,
+            'slug' => $slug,
+            'owner_id' => $owner->id,
         ]);
     }
 
@@ -333,5 +350,40 @@ class AchievementTest extends TestCase
 
         $response->assertStatus(200);
         $this->assertTrue($player->fresh()->hasAchievement('ten-wins'));
+    }
+
+    public function test_visiting_a_private_room_does_not_unlock_condition_achievements_already_qualified_for(): void
+    {
+        Achievement::create([
+            'key' => 'ten-wins',
+            'name' => 'Ten Wins',
+            'description' => 'Win ten games.',
+            'unlock_type' => 'condition',
+            'condition_type' => 'games_won',
+            'condition_threshold' => 10,
+        ]);
+        $player = $this->makePlayer();
+        $player->update(['games_won' => 10]);
+        $room = $this->makeRoom($player);
+
+        $response = $this->withSession(['player_id' => $player->id])->get("/room/{$room->slug}");
+
+        $response->assertStatus(200);
+        $this->assertFalse($player->fresh()->hasAchievement('ten-wins'));
+    }
+
+    public function test_badge_param_is_ignored_when_visiting_a_private_room(): void
+    {
+        Achievement::create([
+            'key' => 'fm2026-panel',
+            'name' => 'Attended FM2026 Minesweeper Panel',
+            'description' => 'Scanned the QR code at the panel.',
+        ]);
+        $player = $this->makePlayer();
+        $room = $this->makeRoom($player);
+
+        $this->withSession(['player_id' => $player->id])->get("/room/{$room->slug}?badge=fm2026-panel");
+
+        $this->assertFalse($player->fresh()->hasAchievement('fm2026-panel'));
     }
 }

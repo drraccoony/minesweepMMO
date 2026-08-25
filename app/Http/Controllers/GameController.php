@@ -53,7 +53,7 @@ class GameController extends Controller
             'roomName' => $roomName,
             'boardChannel' => $this->boardChannel($room),
             'announcement' => $this->announcementPayload(),
-            'unlockedAchievements' => $this->handleAchievementUnlocks($request),
+            'unlockedAchievements' => $this->handleAchievementUnlocks($request, $room),
             'myGravatar' => $this->myGravatarUrl(),
         ]);
     }
@@ -80,10 +80,17 @@ class GameController extends Controller
      * condition-based achievements their current stats now qualify for. Returns
      * the payloads for a "just unlocked" toast.
      *
+     * Achievements are a public-game-only feature — private rooms never grant
+     * them, matching every other achievement check in this controller.
+     *
      * @return array<int, array{key: string, name: string, icon: ?string, icon_is_url: bool}>
      */
-    private function handleAchievementUnlocks(Request $request): array
+    private function handleAchievementUnlocks(Request $request, ?string $room): array
     {
+        if ($room) {
+            return [];
+        }
+
         $playerId = session('player_id');
         if (! $playerId) {
             return [];
