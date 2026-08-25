@@ -119,6 +119,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Email change cooldown
+    |--------------------------------------------------------------------------
+    |
+    | How many seconds a player must wait between email address changes.
+    | Set GAME_EMAIL_CHANGE_COOLDOWN in your .env to override the default.
+    | Default: 3600 (1 hour)
+    |
+    */
+    'email_change_cooldown' => (int) env('GAME_EMAIL_CHANGE_COOLDOWN', 3600),
+
+    /*
+    |--------------------------------------------------------------------------
     | Mutation definitions
     |--------------------------------------------------------------------------
     |

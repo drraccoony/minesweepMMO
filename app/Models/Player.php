@@ -10,6 +10,8 @@ class Player extends Model
     protected $fillable = [
         'username',
         'email',
+        'show_gravatar_avatar',
+        'show_gravatar_bio',
         'password',
         'color',
         'is_developer',
@@ -37,6 +39,8 @@ class Player extends Model
         'last_active_at' => 'datetime',
         'is_developer' => 'boolean',
         'is_banned' => 'boolean',
+        'show_gravatar_avatar' => 'boolean',
+        'show_gravatar_bio' => 'boolean',
     ];
 
     public function boardScores()

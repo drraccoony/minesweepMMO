@@ -41,9 +41,9 @@
             <div class="flex items-center gap-4 min-w-0">
                 <span class="relative overflow-hidden shrink-0 w-14 h-14 rounded-full border-4 border-slate-600 shadow-lg"
                       style="background: {{ $player->color }}">
-                    @if ($player->gravatarUrl(112))
-                        <img src="{{ $player->gravatarUrl(112) }}" alt=""
-                             class="absolute inset-0 w-full h-full object-cover"
+                    @if ($player->gravatarUrl(112) && ($player->show_gravatar_avatar || session('player_id') == $player->id))
+                        <img id="gravatar-avatar-img" src="{{ $player->gravatarUrl(112) }}" alt=""
+                             class="absolute inset-0 w-full h-full object-cover {{ $player->show_gravatar_avatar ? '' : 'hidden' }}"
                              onerror="this.remove()">
                     @endif
                 </span>
@@ -89,6 +89,46 @@
                                class="text-emerald-400 hover:text-emerald-300 underline">Gravatar</a>
                             using the email on your account. It'll show up here automatically.
                         </p>
+                        <div id="email-display" class="flex items-center gap-2 mt-2">
+                            <span class="text-xs text-slate-400">
+                                <i class="fa-solid fa-envelope"></i>
+                                <span id="email-text">{{ $player->email ?? 'No email set' }}</span>
+                            </span>
+                            <button type="button" id="btn-edit-email"
+                                class="shrink-0 text-slate-500 hover:text-emerald-400 transition"
+                                title="Change email">
+                                <i class="fa-solid fa-pen text-sm"></i>
+                            </button>
+                        </div>
+                        <div id="email-edit-form" class="hidden items-center gap-2 mt-2">
+                            <input id="email-input" type="email" maxlength="254" placeholder="you@example.com"
+                                   value="{{ $player->email }}"
+                                   class="bg-slate-900 border border-slate-600 rounded-lg px-2 py-1 text-white text-sm w-52
+                                          focus:outline-none focus:border-emerald-500">
+                            <button type="button" id="btn-save-email"
+                                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white transition">
+                                Save
+                            </button>
+                            <button type="button" id="btn-cancel-email"
+                                class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition">
+                                Cancel
+                            </button>
+                        </div>
+                        <p id="email-error" class="hidden text-xs text-red-400 mt-1"></p>
+                        <div class="flex items-center gap-4 mt-2">
+                            <label class="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+                                <input type="checkbox" id="toggle-gravatar-avatar"
+                                       {{ $player->show_gravatar_avatar ? 'checked' : '' }}
+                                       class="accent-emerald-500 w-3.5 h-3.5">
+                                Show Gravatar avatar
+                            </label>
+                            <label class="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+                                <input type="checkbox" id="toggle-gravatar-bio"
+                                       {{ $player->show_gravatar_bio ? 'checked' : '' }}
+                                       class="accent-emerald-500 w-3.5 h-3.5">
+                                Show Gravatar bio
+                            </label>
+                        </div>
                     @endif
                 </div>
             </div>
@@ -101,8 +141,8 @@
             @endif
         </div>
 
-        @if ($gravatarBio)
-            <p class="text-sm text-slate-300 leading-relaxed mt-4 pt-4 border-t border-slate-700">
+        @if ($gravatarBio && ($player->show_gravatar_bio || session('player_id') == $player->id))
+            <p id="gravatar-bio-text" class="text-sm text-slate-300 leading-relaxed mt-4 pt-4 border-t border-slate-700 {{ $player->show_gravatar_bio ? '' : 'hidden' }}">
                 {{ $gravatarBio }}
             </p>
         @endif
@@ -484,6 +524,136 @@
             document.title = `${data.username} — MinesweepOnline`;
             close();
         });
+    })();
+
+    (function () {
+        const displayEl  = document.getElementById('email-display');
+        const formEl     = document.getElementById('email-edit-form');
+        const editBtn    = document.getElementById('btn-edit-email');
+        const saveBtn    = document.getElementById('btn-save-email');
+        const cancelBtn  = document.getElementById('btn-cancel-email');
+        const input      = document.getElementById('email-input');
+        const errorEl    = document.getElementById('email-error');
+        if (!editBtn || !formEl || !input) return;
+
+        const showError = (msg) => {
+            errorEl.textContent = msg;
+            errorEl.classList.remove('hidden');
+        };
+        const hideError = () => errorEl.classList.add('hidden');
+
+        const open = () => {
+            hideError();
+            displayEl.classList.add('hidden');
+            formEl.classList.remove('hidden');
+            formEl.classList.add('flex');
+            input.focus();
+            input.select();
+        };
+        const close = () => {
+            formEl.classList.add('hidden');
+            formEl.classList.remove('flex');
+            displayEl.classList.remove('hidden');
+        };
+
+        editBtn.addEventListener('click', open);
+        cancelBtn.addEventListener('click', close);
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') close();
+            if (e.key === 'Enter') saveBtn.click();
+        });
+
+        saveBtn.addEventListener('click', async () => {
+            const email   = input.value.trim();
+            const current = input.dataset.current ?? '';
+            if (email === current) { close(); return; }
+
+            hideError();
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving…';
+
+            const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+            let data;
+            try {
+                const res = await fetch('/player/email', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({ email }),
+                });
+                data = await res.json();
+            } catch {
+                data = { ok: false, reason: 'network_error' };
+            }
+
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save';
+
+            if (!data.ok) {
+                const messages = {
+                    email_taken: 'That email is already in use by another account.',
+                    rate_limited: 'You can only change your email occasionally — try again later.',
+                    no_session: 'Your session expired — please refresh the page.',
+                };
+                showError(messages[data.reason] ?? 'Could not update email — please try again.');
+                return;
+            }
+
+            input.dataset.current = data.email ?? '';
+            document.getElementById('email-text').textContent = data.email ?? 'No email set';
+            close();
+        });
+
+        input.dataset.current = input.value.trim();
+    })();
+
+    (function () {
+        const avatarToggle = document.getElementById('toggle-gravatar-avatar');
+        const bioToggle     = document.getElementById('toggle-gravatar-bio');
+        const avatarImg     = document.getElementById('gravatar-avatar-img');
+        const bioText       = document.getElementById('gravatar-bio-text');
+        if (!avatarToggle || !bioToggle) return;
+
+        const sync = async (checkbox) => {
+            const previous = !checkbox.checked;
+            checkbox.disabled = true;
+
+            const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+            let data;
+            try {
+                const res = await fetch('/player/gravatar-visibility', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        show_avatar: avatarToggle.checked,
+                        show_bio: bioToggle.checked,
+                    }),
+                });
+                data = await res.json();
+            } catch {
+                data = { ok: false };
+            }
+
+            checkbox.disabled = false;
+
+            if (!data.ok) {
+                checkbox.checked = previous;
+                return;
+            }
+
+            avatarImg?.classList.toggle('hidden', !data.show_avatar);
+            bioText?.classList.toggle('hidden', !data.show_bio);
+        };
+
+        avatarToggle.addEventListener('change', () => sync(avatarToggle));
+        bioToggle.addEventListener('change', () => sync(bioToggle));
     })();
 </script>
 

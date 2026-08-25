@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\PlayerColorChanged;
 use App\Events\PlayerJoined;
+use App\Mail\EmailChangedMail;
 use App\Mail\PasswordChangedMail;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Achievement;
@@ -278,6 +279,92 @@ class PlayerController extends Controller
         }
 
         return response()->json(['ok' => true, 'emailed' => $emailed]);
+    }
+
+    /**
+     * Change the current player's email address. Rate-limited to deter abuse.
+     * Notifies the previous address (if any) so the player can catch unauthorized changes.
+     */
+    public function changeEmail(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $request->validate([
+            'email' => ['nullable', 'email', 'max:254'],
+        ]);
+
+        $cooldown = config('game.email_change_cooldown', 600);
+        $rateLimitKey = "minesweeper:email-change:{$playerId}";
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 1)) {
+            return response()->json([
+                'ok' => false,
+                'reason' => 'rate_limited',
+                'retry_after' => RateLimiter::availableIn($rateLimitKey),
+            ]);
+        }
+
+        $player = Player::find($playerId);
+        if (! $player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player'], 404);
+        }
+
+        $email = $request->filled('email') ? strtolower(trim($request->email)) : null;
+
+        if ($email) {
+            $taken = Player::where('email', $email)->where('id', '!=', $player->id)->exists();
+            if ($taken) {
+                return response()->json(['ok' => false, 'reason' => 'email_taken'], 422);
+            }
+        }
+
+        $previousEmail = $player->email;
+        $player->email = $email;
+        $player->save();
+
+        RateLimiter::hit($rateLimitKey, $cooldown);
+
+        $emailed = false;
+        if ($previousEmail && $previousEmail !== $email) {
+            Mail::to($previousEmail)->send(new EmailChangedMail($player->username, $request->ip()));
+            $emailed = true;
+        }
+
+        return response()->json(['ok' => true, 'email' => $player->email, 'emailed' => $emailed]);
+    }
+
+    /**
+     * Toggle whether this player's Gravatar avatar and/or "About Me" bio are
+     * shown on their public profile page.
+     */
+    public function updateGravatarVisibility(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session'], 401);
+        }
+
+        $request->validate([
+            'show_avatar' => ['required', 'boolean'],
+            'show_bio' => ['required', 'boolean'],
+        ]);
+
+        $player = Player::find($playerId);
+        if (! $player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player'], 404);
+        }
+
+        $player->show_gravatar_avatar = $request->boolean('show_avatar');
+        $player->show_gravatar_bio = $request->boolean('show_bio');
+        $player->save();
+
+        return response()->json([
+            'ok' => true,
+            'show_avatar' => $player->show_gravatar_avatar,
+            'show_bio' => $player->show_gravatar_bio,
+        ]);
     }
 
     /**

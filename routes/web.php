@@ -20,6 +20,7 @@ Route::middleware('banned')->group(function () {
     Route::post('/game/chord/{x}/{y}', [GameController::class, 'chord'])->whereNumber(['x', 'y'])->middleware('board-lock');
     Route::post('/game/reset', [GameController::class, 'reset']);
     Route::post('/game/cursor', [GameController::class, 'cursor']);
+    Route::post('/game/cursor/clear', [GameController::class, 'clearCursor']);
 });
 Route::get('/game/players', [GameController::class, 'players']);
 
@@ -29,6 +30,8 @@ Route::post('/player/rejoin', [PlayerController::class, 'rejoin']);
 Route::post('/player/color', [PlayerController::class, 'changeColor'])->middleware('banned');
 Route::post('/player/username', [PlayerController::class, 'changeUsername'])->middleware('banned');
 Route::post('/player/password', [PlayerController::class, 'changePassword'])->middleware('banned');
+Route::post('/player/email', [PlayerController::class, 'changeEmail'])->middleware('banned');
+Route::post('/player/gravatar-visibility', [PlayerController::class, 'updateGravatarVisibility'])->middleware('banned');
 Route::post('/player/forgot-password', [PlayerController::class, 'forgotPassword']);
 Route::post('/player/{username}/report', [PlayerController::class, 'report'])->name('player.report');
 
@@ -45,6 +48,7 @@ Route::prefix('room/{room}')
             Route::post('/flag/{x}/{y}', [GameController::class, 'flagInRoom'])->whereNumber(['x', 'y'])->middleware('board-lock');
             Route::post('/chord/{x}/{y}', [GameController::class, 'chordInRoom'])->whereNumber(['x', 'y'])->middleware('board-lock');
             Route::post('/cursor', [GameController::class, 'cursor']);
+            Route::post('/cursor/clear', [GameController::class, 'clearCursor']);
             Route::post('/end', [GameController::class, 'endRoom']);
             Route::post('/delete', [GameController::class, 'deleteRoom']);
             Route::post('/regenerate', [GameController::class, 'regenerateRoom']);

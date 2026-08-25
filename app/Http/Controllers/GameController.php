@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\CellFlagged;
 use App\Events\CellsRevealed;
+use App\Events\CursorCleared;
 use App\Events\CursorMoved;
 use App\Events\GameReset;
 use App\Events\PlayerTimeout;
@@ -962,6 +963,33 @@ class GameController extends Controller
             ]);
 
         return response()->json(['ok' => true, 'cursors' => $others]);
+    }
+
+    /**
+     * Clear this player's cursor (e.g. on idle timeout) and notify other players
+     * so it disappears from their screens immediately instead of waiting for TTL expiry.
+     */
+    public function clearCursor(Request $request): JsonResponse
+    {
+        $playerId = session('player_id');
+        if (! $playerId) {
+            return response()->json(['ok' => false, 'reason' => 'no_session']);
+        }
+
+        $player = Player::find($playerId);
+        if (! $player) {
+            return response()->json(['ok' => false, 'reason' => 'no_player']);
+        }
+
+        $room = $request->route('room');
+
+        $player->cursor_x = null;
+        $player->cursor_y = null;
+        $player->save();
+
+        broadcast(new CursorCleared($player->id, $this->boardChannel($room)));
+
+        return response()->json(['ok' => true]);
     }
 
     /**

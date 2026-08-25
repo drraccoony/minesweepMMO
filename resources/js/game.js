@@ -113,6 +113,12 @@ function startCursorPoll() {
     }, intervalMs);
 }
 
+function stopCursorPoll() {
+    if (!cursorPollTimer) return;
+    clearInterval(cursorPollTimer);
+    cursorPollTimer = null;
+}
+
 let cursorSendTimer   = null;
 let lastCursorSentCell = null;
 const CURSOR_SEND_THROTTLE_MS = 120;
@@ -1440,7 +1446,8 @@ function setupIdleMonitor() {
 
         idleTriggered = true;
         modal.classList.remove('hidden');
-        window.Echo?.disconnect();
+        stopCursorPoll();
+        apiPost(`${API_PREFIX}/cursor/clear`).finally(() => window.Echo?.disconnect());
     }, 5_000);
 
     document.getElementById('btn-idle-im-here')?.addEventListener('click', () => {
@@ -1554,6 +1561,11 @@ function setupEcho() {
         .listen('.cursor.moved', (e) => {
             if (e.playerId === state.myPlayerId) return;
             recordCursor(e.playerId, e.x, e.y, e.color, e.username, e.isDeveloper);
+            render();
+        })
+        .listen('.cursor.cleared', (e) => {
+            if (e.playerId === state.myPlayerId) return;
+            state.cursors.delete(e.playerId);
             render();
         })
         .listen('.player.color_changed', (e) => {
