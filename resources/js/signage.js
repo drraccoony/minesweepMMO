@@ -25,6 +25,10 @@ const canvas = document.getElementById('signage-canvas');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('signage-status');
 const leaderboardEl = document.getElementById('signage-leaderboard');
+const positionEl = document.getElementById('signage-position');
+const playerCountEl = document.getElementById('signage-player-count');
+const completionBarEl = document.getElementById('signage-completion-bar');
+const completionPctEl = document.getElementById('signage-completion-pct');
 
 const EMPTY_SET = new Set();
 
@@ -128,6 +132,19 @@ function findHotspot() {
     };
 }
 
+/** Updates the "Previewing at X, Y" label with the cell currently at the viewport centre. */
+let lastShownX = null, lastShownY = null;
+function updatePositionLabel() {
+    if (!positionEl || !haveData) return;
+    const cellPx = CELL * zoom;
+    const cx = Math.floor((canvas.width / 2 - pan.x) / cellPx);
+    const cy = Math.floor((canvas.height / 2 - pan.y) / cellPx);
+    if (cx === lastShownX && cy === lastShownY) return;
+    lastShownX = cx;
+    lastShownY = cy;
+    positionEl.textContent = `Previewing at X ${cx}, Y ${cy}`;
+}
+
 function centerOn(cellX, cellY) {
     const cellPx = CELL * zoom;
     pan.x = canvas.width / 2 - cellX * cellPx;
@@ -150,6 +167,7 @@ function resizeCanvas() {
         clampPanToBounds();
     }
     render();
+    updatePositionLabel();
 }
 
 /** Draws a single cell's content (background, border, icon/number) at its screen position. */
@@ -331,6 +349,13 @@ async function poll() {
         haveData = true;
         if (statusEl) statusEl.textContent = '';
 
+        if (completionBarEl && completionPctEl) {
+            const safeCells = Math.max(1, data.width * data.height - (data.mine_count ?? 0));
+            const pct = Math.min(100, (revealed.size / safeCells) * 100);
+            completionBarEl.style.width = `${pct}%`;
+            completionPctEl.textContent = `${pct.toFixed(1)}%`;
+        }
+
         if (dimsChanged || !initialized) {
             zoom = computeZoom();
             const hotspot = findHotspot();
@@ -397,6 +422,7 @@ async function pollPlayers() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         renderLeaderboard(data.top5 ?? []);
+        if (playerCountEl) playerCountEl.textContent = (data.players ?? []).length;
         cursors = (data.players ?? [])
             .filter((p) => p.cursor_x !== null && p.cursor_y !== null)
             .map((p) => ({ x: p.cursor_x, y: p.cursor_y, color: p.color, username: p.username }));
@@ -424,6 +450,7 @@ function tick(now) {
     }
 
     render(now);
+    updatePositionLabel();
     requestAnimationFrame(tick);
 }
 
