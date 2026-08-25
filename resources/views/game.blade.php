@@ -372,6 +372,10 @@
          class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center">
         <div class="bg-slate-800 border border-slate-600 rounded-xl p-6 w-full max-w-md mx-4 space-y-4">
             <h2 class="text-lg font-bold text-white">Private Games</h2>
+            <p class="text-xs text-slate-500">
+                <i class="fa-solid fa-circle-info"></i>
+                Achievements can't be earned in private rooms, Only in the public game.
+            </p>
 
             {{-- Previous rooms list — populated by JS --}}
             <div id="room-list-section" class="hidden space-y-2">
