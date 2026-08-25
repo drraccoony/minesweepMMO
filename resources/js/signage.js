@@ -20,6 +20,33 @@ function readPanSpeed() {
 }
 const PAN_SPEED_CELLS_PER_SEC = readPanSpeed();
 
+// ?followaction=<seconds> periodically fades to black, jumps the camera to
+// wherever a player is currently active (or a random completed area if no
+// one is), then fades back in. Omit the param (or pass 0) to disable it.
+function readFollowIntervalSec() {
+    const raw = new URLSearchParams(window.location.search).get('followaction');
+    if (raw === null) return 0;
+    const parsed = parseFloat(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return parsed;
+}
+const FOLLOW_INTERVAL_SEC = readFollowIntervalSec();
+
+// ?fadespeed=<seconds> overrides how long the fade-to-black/fade-in each take
+// (each leg, not the round trip), e.g. /signage?fadespeed=0.3 for a snappy cut
+// or ?fadespeed=2 for a slow dissolve. Falls back to the default and ignores
+// garbage input rather than letting a bad query param break the page.
+const DEFAULT_FADE_TRANSITION_SEC = 0.7;
+const MAX_FADE_TRANSITION_SEC = 5;
+function readFadeSpeedSec() {
+    const raw = new URLSearchParams(window.location.search).get('fadespeed');
+    const parsed = parseFloat(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_FADE_TRANSITION_SEC;
+    return Math.min(MAX_FADE_TRANSITION_SEC, parsed);
+}
+const FADE_TRANSITION_SEC = readFadeSpeedSec();
+const FADE_TRANSITION_MS = FADE_TRANSITION_SEC * 1000;
+
 const CELL = 32;
 const canvas = document.getElementById('signage-canvas');
 const ctx = canvas.getContext('2d');
@@ -29,6 +56,8 @@ const positionEl = document.getElementById('signage-position');
 const playerCountEl = document.getElementById('signage-player-count');
 const completionBarEl = document.getElementById('signage-completion-bar');
 const completionPctEl = document.getElementById('signage-completion-pct');
+const fadeEl = document.getElementById('signage-fade');
+if (fadeEl) fadeEl.style.transitionDuration = `${FADE_TRANSITION_SEC}s`;
 
 const EMPTY_SET = new Set();
 
@@ -157,6 +186,41 @@ function startDrift() {
     const speedPx = PAN_SPEED_CELLS_PER_SEC * CELL * zoom;
     vel.x = Math.cos(angle) * speedPx;
     vel.y = Math.sin(angle) * speedPx;
+}
+
+/** A currently-active player's cursor, if any; otherwise a random completed area (same as the initial-load hotspot). */
+function pickFollowTarget() {
+    if (cursors.length > 0) {
+        const p = cursors[Math.floor(Math.random() * cursors.length)];
+        return { x: p.x, y: p.y };
+    }
+    return findHotspot();
+}
+
+let followTransitioning = false;
+
+/** Fades to black, jumps the camera to the given cell, then fades back in. */
+function followTo(cellX, cellY) {
+    if (followTransitioning) return;
+
+    if (!fadeEl) {
+        centerOn(cellX, cellY);
+        startDrift();
+        return;
+    }
+
+    followTransitioning = true;
+    fadeEl.style.opacity = '1';
+    setTimeout(() => {
+        centerOn(cellX, cellY);
+        startDrift();
+        // Force the jump to paint while still fully black, then start the fade-in.
+        requestAnimationFrame(() => {
+            render();
+            fadeEl.style.opacity = '0';
+            setTimeout(() => { followTransitioning = false; }, FADE_TRANSITION_MS);
+        });
+    }, FADE_TRANSITION_MS);
 }
 
 function resizeCanvas() {
@@ -461,3 +525,11 @@ pollPlayers();
 setInterval(poll, POLL_MS);
 setInterval(pollPlayers, POLL_MS);
 requestAnimationFrame(tick);
+
+if (FOLLOW_INTERVAL_SEC > 0) {
+    setInterval(() => {
+        if (!haveData) return;
+        const target = pickFollowTarget();
+        followTo(target.x, target.y);
+    }, FOLLOW_INTERVAL_SEC * 1000);
+}

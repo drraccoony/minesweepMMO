@@ -27,6 +27,11 @@
 
     <canvas id="signage-canvas" class="block fixed inset-0"></canvas>
 
+    {{-- ?followaction=<seconds> fade-to-black transition — sits above the board canvas
+         (z-0) but beneath the UI cards below (z-10), which stay visible through it.
+         Transition duration is set inline by JS from ?fadespeed=<seconds>. --}}
+    <div id="signage-fade" class="fixed inset-0 z-0 bg-black opacity-0 pointer-events-none transition-opacity ease-in-out"></div>
+
     {{-- Top-5 leaderboard --}}
     <div class="fixed top-6 left-6 z-10 bg-slate-900/90 border border-slate-700 rounded-2xl p-4 shadow-2xl w-72">
         <h2 class="text-xs text-slate-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
