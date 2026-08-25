@@ -239,6 +239,49 @@
         </span>
     </div>
 
+    {{-- Cell context menu — right-click (and hold) a revealed cell, or another
+         player's flag, since a quick right-click can't flag/unflag either --}}
+    <div id="cell-context-menu"
+         class="hidden fixed z-50 w-56 bg-slate-800 border border-slate-600 rounded-lg shadow-2xl py-1 text-sm select-none">
+        <div id="ctx-coords" class="px-3 py-1.5 text-xs text-slate-500 font-mono border-b border-slate-700 mb-1"></div>
+        <button type="button" id="ctx-copy-url"
+            class="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2.5">
+            <i class="fa-solid fa-link w-4 text-slate-400"></i> Copy URL of these coords
+        </button>
+        <button type="button" id="ctx-player-info"
+            class="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2.5">
+            <i class="fa-solid fa-user w-4 text-slate-400"></i> Player Info
+        </button>
+        <button type="button" id="ctx-center-here"
+            class="w-full text-left px-3 py-2 text-slate-200 hover:bg-slate-700 transition flex items-center gap-2.5">
+            <i class="fa-solid fa-crosshairs w-4 text-slate-400"></i> Center here
+        </button>
+        <div class="border-t border-slate-700 my-1"></div>
+        <button type="button" id="ctx-flag-wrong"
+            class="hidden w-full text-left px-3 py-2 text-amber-400 hover:bg-slate-700 transition flex items-center gap-2.5">
+            <i class="fa-solid fa-flag w-4"></i> This flag is wrong!
+        </button>
+        <button type="button" id="ctx-help-me"
+            class="w-full text-left px-3 py-2 text-emerald-400 hover:bg-slate-700 transition flex items-center gap-2.5">
+            <i class="fa-solid fa-lightbulb w-4"></i> Help me!
+        </button>
+    </div>
+
+    {{-- "Help me!" tutorial nudge — a contextual hint about the cell, never the answer --}}
+    <div id="cell-help-popover"
+         class="hidden fixed z-50 w-72 bg-slate-800 border border-slate-600 rounded-lg shadow-2xl p-4 text-sm">
+        <div class="flex items-center justify-between mb-2">
+            <span class="font-semibold text-emerald-400 flex items-center gap-1.5">
+                <i class="fa-solid fa-lightbulb"></i> Help
+            </span>
+            <button type="button" id="cell-help-close"
+                class="w-6 h-6 flex items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-slate-700 transition text-lg leading-none">
+                &times;
+            </button>
+        </div>
+        <p id="cell-help-text" class="text-slate-300 leading-relaxed"></p>
+    </div>
+
     {{-- Mini-map --}}
     <canvas id="minimap"
             class="fixed right-4 z-10 rounded border border-slate-700 cursor-crosshair shadow-sm"
