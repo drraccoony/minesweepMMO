@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', [GameController::class, 'index']);
 Route::view('/privacy', 'privacy')->name('privacy');
+Route::view('/youwantthis', 'for-conventions')->name('for-conventions');
 Route::get('/preview/{token}', [BoardPreviewController::class, 'show'])
     ->where('token', '[a-z0-9]+')
     ->name('board.preview');
