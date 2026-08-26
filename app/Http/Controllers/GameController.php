@@ -416,11 +416,15 @@ class GameController extends Controller
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0]);
                 $bs->decrement('score', $minePenalty);
+                $bs->increment('mines_hit');
                 $mineHitScore = $bs->fresh()->score;
             } else {
                 $player->decrement('score', $minePenalty);
                 $player->decrement('lifetime_score', $minePenalty);
                 $player->increment('mines_hit');
+                // Per-board mines_hit for the public game's history — score/cells_cleared for
+                // it still live on `players` and only land in board_scores at rotation time.
+                BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0])->increment('mines_hit');
                 if ($finalStatus === 'won') {
                     Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
                 }
@@ -830,11 +834,15 @@ class GameController extends Controller
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0]);
                 $bs->decrement('score', $minePenalty);
+                $bs->increment('mines_hit');
                 $mineHitScore = $bs->fresh()->score;
             } else {
                 $player->decrement('score', $minePenalty);
                 $player->decrement('lifetime_score', $minePenalty);
                 $player->increment('mines_hit');
+                // Per-board mines_hit for the public game's history — score/cells_cleared for
+                // it still live on `players` and only land in board_scores at rotation time.
+                BoardScore::firstOrCreate(['board_id' => $txResult['boardId'], 'player_id' => $playerId], ['score' => 0, 'cells_cleared' => 0])->increment('mines_hit');
                 if ($finalStatus === 'won') {
                     Player::applyWinFlagBonuses($txResult['flagged'], $txResult['mineSet']);
                 }

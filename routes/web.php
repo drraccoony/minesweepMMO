@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\BoardController;
 use App\Http\Controllers\BoardPreviewController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\PlayerController;
@@ -13,6 +14,9 @@ Route::view('/youwantthis', 'for-conventions')->name('for-conventions');
 Route::get('/preview/{token}', [BoardPreviewController::class, 'show'])
     ->where('token', '[a-z0-9]+')
     ->name('board.preview');
+Route::get('/board/{board}/leaderboard', [BoardController::class, 'leaderboard'])
+    ->whereNumber('board')
+    ->name('board.leaderboard');
 Route::get('/signage', [SignageController::class, 'show'])->name('signage');
 Route::get('/game/state', [GameController::class, 'state']);
 Route::middleware('banned')->group(function () {

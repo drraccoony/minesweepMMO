@@ -311,13 +311,85 @@
     </div>
     @endif
 
-    {{-- Private game history --}}
-    @if ($boardScores->isNotEmpty())
-    <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
-        <h2 class="text-lg font-semibold mb-4">Private Game History
-            <span class="ml-2 text-sm font-normal text-slate-400">({{ $boardScores->count() }})</span>
+    {{-- Main game history (public board) --}}
+    @if ($publicGameScores->isNotEmpty())
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl mb-4">
+        <h2 class="text-lg font-semibold mb-4">Main Game History
+            <span class="ml-2 text-sm font-normal text-slate-400">({{ $publicGameScores->count() }})</span>
         </h2>
         <div class="overflow-x-auto">
+            <table class="w-full min-w-max text-sm">
+                <thead>
+                    <tr class="text-left text-slate-400 border-b border-slate-700">
+                        <th class="pb-2 pr-4">Board</th>
+                        <th class="pb-2 pr-4">Pos</th>
+                        <th class="pb-2 pr-4 text-right">Score</th>
+                        <th class="pb-2 pr-4 text-right">Cells</th>
+                        <th class="pb-2 pr-4">Status</th>
+                        <th class="pb-2">Played</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-700/60">
+                    @foreach ($publicGameScores as $bs)
+                    <tr class="hover:bg-slate-700/30">
+                        <td class="py-2 pr-4">
+                            @if ($bs->board)
+                                <a href="{{ route('board.leaderboard', ['board' => $bs->board->id]) }}"
+                                   class="text-emerald-400 hover:text-emerald-300 transition font-mono text-xs">
+                                    {{ $bs->board->width }}×{{ $bs->board->height }}
+                                </a>
+                                <span class="text-slate-500 text-xs ml-1">({{ number_format($bs->board->mine_count) }} mines)</span>
+                            @else
+                                <span class="text-slate-500 text-xs">Deleted board</span>
+                            @endif
+                        </td>
+                        <td class="py-2 pr-4 text-slate-400 font-mono">
+                            {{ $bs->rank ? '#'.$bs->rank : '—' }}
+                        </td>
+                        <td class="py-2 pr-4 text-right tabular-nums font-mono
+                                   {{ $bs->score >= 0 ? 'text-emerald-400' : 'text-red-400' }}">
+                            {{ number_format($bs->score) }}
+                            @if ($bs->win_flag_bonus)
+                                <span class="text-xs text-amber-400 ml-0.5">+{{ number_format($bs->win_flag_bonus) }}</span>
+                            @endif
+                        </td>
+                        <td class="py-2 pr-4 text-right tabular-nums text-slate-300">
+                            {{ number_format($bs->cells_cleared) }}
+                        </td>
+                        <td class="py-2 pr-4">
+                            @if ($bs->board?->status === 'won')
+                                <span class="px-1.5 py-0.5 rounded text-xs bg-emerald-900/60 text-emerald-300 border border-emerald-800">Won</span>
+                            @elseif ($bs->board)
+                                {{-- Every row here is a superseded board, so it's never still "Active" --}}
+                                <span class="px-1.5 py-0.5 rounded text-xs bg-slate-700 text-slate-400">Past</span>
+                            @else
+                                <span class="px-1.5 py-0.5 rounded text-xs bg-slate-700 text-slate-400">—</span>
+                            @endif
+                        </td>
+                        <td class="py-2 text-slate-400 text-xs whitespace-nowrap">
+                            {{ $bs->updated_at->diffForHumans() }}
+                        </td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @endif
+
+    {{-- Private game history --}}
+    @if ($privateGameScores->isNotEmpty())
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
+        <h2 class="text-lg font-semibold">Private Game History
+            <span class="ml-2 text-sm font-normal text-slate-400">({{ $privateGameScores->count() }})</span>
+        </h2>
+        @if (session('player_id') == $player->id)
+        <p class="text-xs text-slate-500 mt-1">
+            <i class="fa-solid fa-circle-info"></i>
+            You can click to view private games here, but other players cannot. If you want to share a private game, you can give them the link to the board.
+        </p>
+        @endif
+        <div class="overflow-x-auto pt-4">
             <table class="w-full min-w-max text-sm">
                 <thead>
                     <tr class="text-left text-slate-400 border-b border-slate-700">
@@ -329,7 +401,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-700/60">
-                    @foreach ($boardScores as $bs)
+                    @foreach ($privateGameScores as $bs)
                     <tr class="hover:bg-slate-700/30">
                         <td class="py-2 pr-4">
                             @if ($bs->board)

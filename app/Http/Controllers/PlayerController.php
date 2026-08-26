@@ -8,6 +8,7 @@ use App\Mail\EmailChangedMail;
 use App\Mail\PasswordChangedMail;
 use App\Mail\PlayerPasswordMail;
 use App\Models\Achievement;
+use App\Models\BoardScore;
 use App\Models\Player;
 use App\Models\Report;
 use App\Rules\NotProfane;
@@ -16,6 +17,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -51,6 +53,15 @@ class PlayerController extends Controller
             ->orderByDesc('updated_at')
             ->get();
 
+        // Private rooms carry a slug; the shared public board never does. A
+        // deleted board (null relation) can only be an orphaned public-game
+        // score, since deleting a room always deletes its scores with it.
+        $partitioned = $boardScores->partition(fn ($bs) => $bs->board && $bs->board->slug !== null);
+        $privateGameScores = $partitioned->get(0);
+        $publicGameScores = $partitioned->get(1);
+
+        $this->attachRanks($publicGameScores);
+
         $gamesPlayed = $player->games_played;
         $minesHit = $player->mines_hit;
         $bestScore = $player->best_score;
@@ -63,12 +74,51 @@ class PlayerController extends Controller
         $gravatarBio = $this->fetchGravatarBio($player->email);
 
         return view('player.profile', compact(
-            'player', 'boardScores',
+            'player', 'publicGameScores', 'privateGameScores',
             'gamesPlayed',
             'minesHit', 'bestScore', 'avgCells',
             'achievements', 'unlockedAchievements',
             'gravatarBio'
         ));
+    }
+
+    /**
+     * Set a `rank` attribute on each score (1-indexed, competition ranking —
+     * tied scores share a rank) reflecting the player's placement among all
+     * scores on that same board. Batches one query per distinct board rather
+     * than querying per row.
+     *
+     * @param  Collection<int, BoardScore>  $scores
+     */
+    private function attachRanks($scores): void
+    {
+        $boardIds = $scores->pluck('board_id')->unique();
+        if ($boardIds->isEmpty()) {
+            return;
+        }
+
+        $ranksByBoard = BoardScore::whereIn('board_id', $boardIds)
+            ->orderByDesc('score')
+            ->get(['board_id', 'player_id', 'score'])
+            ->groupBy('board_id')
+            ->map(function ($boardScores) {
+                $ranks = [];
+                $rank = 0;
+                $previousScore = null;
+                foreach ($boardScores->values() as $i => $score) {
+                    if ($previousScore === null || $score->score < $previousScore) {
+                        $rank = $i + 1;
+                    }
+                    $ranks[$score->player_id] = $rank;
+                    $previousScore = $score->score;
+                }
+
+                return $ranks;
+            });
+
+        foreach ($scores as $bs) {
+            $bs->rank = $ranksByBoard->get($bs->board_id)[$bs->player_id] ?? null;
+        }
     }
 
     /**

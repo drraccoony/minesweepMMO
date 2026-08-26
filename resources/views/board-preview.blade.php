@@ -25,14 +25,19 @@
                 <span class="text-slate-500">— {{ number_format($board->mine_count) }} mines</span>
             </span>
             @php
-                $statusColor = match($board->status) {
+                // The shared public board (no slug) keeps a stale 'playing'/'new'
+                // status forever once superseded — only is_current flips. Private
+                // rooms get a real 'ended' status instead, so leave those alone.
+                $isSupersededPublicBoard = is_null($board->slug) && ! $board->is_current && $board->status !== 'won';
+                $displayStatus = $isSupersededPublicBoard ? 'past' : $board->status;
+                $statusColor = match($displayStatus) {
                     'new'     => 'text-slate-400 bg-slate-700/50',
                     'playing' => 'text-emerald-400 bg-emerald-900/40',
                     'won'     => 'text-amber-400 bg-amber-900/40',
                     default   => 'text-slate-400 bg-slate-700/50',
                 };
             @endphp
-            <span class="px-2 py-0.5 rounded text-xs font-medium shrink-0 {{ $statusColor }}">{{ $board->status }}</span>
+            <span class="px-2 py-0.5 rounded text-xs font-medium shrink-0 {{ $statusColor }}">{{ $displayStatus }}</span>
             @if (!empty($mutations))
                 <div class="flex flex-wrap gap-1">
                     @foreach ($mutations as $m)

@@ -104,6 +104,38 @@ class AdminController extends Controller
             $oldBoardWon = $oldBoard && $oldBoard->status === 'won';
             GameBoard::where('is_current', true)->update(['is_current' => false]);
             $board = GameBoard::createFresh($width, $height, $mineCount, $mutations);
+
+            // Snapshot each participant's public-game score before it's folded
+            // into lifetime totals and reset, so it shows up in their game
+            // history (board_scores otherwise only tracks private rooms).
+            // Upsert, not insert: a mine-hit during play may have already
+            // created this board_scores row (to track mines_hit live), and
+            // that count must survive rather than being overwritten here.
+            if ($oldBoard) {
+                $participants = DB::table('players')
+                    ->where(function ($query) {
+                        $query->where('score', '<>', 0)->orWhere('cells_cleared', '>', 0);
+                    })
+                    ->get(['id', 'score', 'cells_cleared', 'win_flag_bonus']);
+
+                if ($participants->isNotEmpty()) {
+                    $now = now();
+                    DB::table('board_scores')->upsert(
+                        $participants->map(fn ($p) => [
+                            'board_id' => $oldBoard->id,
+                            'player_id' => $p->id,
+                            'score' => $p->score,
+                            'cells_cleared' => $p->cells_cleared,
+                            'win_flag_bonus' => $p->win_flag_bonus ?? 0,
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ])->all(),
+                        ['board_id', 'player_id'],
+                        ['score', 'cells_cleared', 'win_flag_bonus', 'updated_at']
+                    );
+                }
+            }
+
             DB::table('players')
                 ->where('score', '>', 0)
                 ->update([
