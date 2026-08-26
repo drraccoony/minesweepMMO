@@ -46,6 +46,15 @@
     {{-- Game canvas --}}
     <canvas id="game-canvas" class="block touch-none"></canvas>
 
+    {{-- Board loading state — shown until the initial board fetch resolves --}}
+    <div id="board-loading"
+         class="fixed inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-900">
+        <div id="board-loading-bar-track" class="relative w-48 h-1.5 rounded-full bg-slate-700 overflow-hidden">
+            <div id="board-loading-bar-fill" class="indeterminate absolute inset-y-0 left-0 w-0 rounded-full bg-emerald-400"></div>
+        </div>
+        <p id="board-loading-text" class="text-slate-400 text-sm font-mono tracking-wide">Loading board…</p>
+    </div>
+
     {{-- HUD --}}
     <div id="hud" class="fixed top-0 inset-x-0 flex items-center gap-1.5 sm:gap-3 px-2 sm:px-4 py-2 bg-slate-900/90 backdrop-blur-xs border-b border-slate-700 text-sm font-mono z-20">
         <span class="hidden sm:inline font-bold text-base text-emerald-400 shrink-0">MinesweepOnline</span>

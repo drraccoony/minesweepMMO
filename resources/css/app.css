@@ -11,6 +11,22 @@
     cursor: crosshair;
 }
 
+/* Board loading progress bar */
+#board-loading-bar-fill {
+    transition: width 0.15s ease-out;
+}
+#board-loading-bar-fill.indeterminate {
+    width: 40% !important;
+    animation: board-loading-slide 1.1s ease-in-out infinite;
+}
+/* Visible on-screen at every point in the cycle (including t=0), so a
+   loading state that resolves in well under one cycle still shows motion. */
+@keyframes board-loading-slide {
+    0%   { transform: translateX(0%); }
+    50%  { transform: translateX(150%); }
+    100% { transform: translateX(0%); }
+}
+
 input[type='number'] {
     -moz-appearance:textfield;
 }

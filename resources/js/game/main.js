@@ -36,12 +36,61 @@ import { loadZoomStepSetting, setupZoomStepSlider } from './viewport.js';
 
 // ─── Boot ────────────────────────────────────────────────────────────────────
 
+function setBoardLoadingProgress(fraction) {
+    const pct  = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+    const fill = document.getElementById('board-loading-bar-fill');
+    const text = document.getElementById('board-loading-text');
+    if (fill) {
+        fill.classList.remove('indeterminate');
+        fill.style.width = `${pct}%`;
+    }
+    if (text) text.textContent = `Loading board… ${pct}%`;
+}
+
+function setBoardLoadingIndeterminate() {
+    document.getElementById('board-loading-bar-fill')?.classList.add('indeterminate');
+}
+
+// Streams the response so the loading bar can reflect real download progress.
+// Falls back to a plain fetch (with an indeterminate bar) when the server
+// doesn't send Content-Length or the browser can't stream response bodies.
+async function fetchStateWithProgress() {
+    const res = await fetch(`${API_PREFIX}/state`, { headers: { Accept: 'application/json' } });
+    const total = Number(res.headers.get('content-length')) || 0;
+
+    if (!res.ok || !res.body || !total) {
+        setBoardLoadingIndeterminate();
+        return { res, data: await res.json() };
+    }
+
+    const resFallback = res.clone();
+    try {
+        const reader  = res.body.getReader();
+        const decoder = new TextDecoder();
+        let received  = 0;
+        let text       = '';
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            received += value.length;
+            text     += decoder.decode(value, { stream: true });
+            setBoardLoadingProgress(received / total);
+        }
+        return { res, data: JSON.parse(text) };
+    } catch (err) {
+        console.error('Failed to stream game state, falling back:', err);
+        setBoardLoadingIndeterminate();
+        return { res, data: await resFallback.json() };
+    }
+}
+
 async function loadState() {
-    const res  = await fetch(`${API_PREFIX}/state`, { headers: { Accept: 'application/json' } });
-    const data = await res.json();
+    const { res, data } = await fetchStateWithProgress();
 
     if (!res.ok) {
         console.error('Failed to load game state:', res.status, data?.message ?? data);
+        const text = document.getElementById('board-loading-text');
+        if (text) text.textContent = 'Failed to load the board. Please refresh.';
         return;
     }
 
@@ -106,6 +155,7 @@ async function loadState() {
     }
 
     render();
+    document.getElementById('board-loading')?.remove();
 
     if (!data.player_id) {
         // Not registered — show onboarding unless they chose to spectate.
