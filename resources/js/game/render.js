@@ -239,7 +239,24 @@ function drawCellFast(cx, cy, cellPx, now) {
     ctx.fillRect(sx, sy, Math.max(1, cellPx - 0.2), Math.max(1, cellPx - 0.2));
 }
 
+let renderScheduled = false;
+
+/**
+ * Repaints from current state. Coalesced to at most once per animation frame —
+ * with many players/bots active, WebSocket events (reveal/flag/cursor) can
+ * arrive far faster than the display can paint, so redundant calls within the
+ * same frame collapse into a single draw instead of stacking up full redraws.
+ */
 export function render() {
+    if (renderScheduled) return;
+    renderScheduled = true;
+    requestAnimationFrame(() => {
+        renderScheduled = false;
+        renderNow();
+    });
+}
+
+function renderNow() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
