@@ -936,7 +936,7 @@ class GameController extends Controller
         $player->cursor_x = is_numeric($x) && $x >= 0 ? (int) $x : null;
         $player->cursor_y = is_numeric($y) && $y >= 0 ? (int) $y : null;
         $player->current_board_id = $boardId;
-        // $player->last_active_at = now();
+        $player->last_active_at = now();
         $player->save();
 
         if ($player->cursor_x !== null && $player->cursor_y !== null) {

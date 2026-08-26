@@ -27,19 +27,23 @@ class BotPlay extends Command
     // Roll ≤ P_FLAG  → smart flag on a frontier mine
     // Roll  > P_FLAG → reveal a safe frontier cell
     private const P_MINE = 15;    // 1.5 %
+
     private const P_FLAG = 165;   // 15.0 %
 
     private const ADJECTIVES = ['Swift', 'Brave', 'Lucky', 'Sneaky', 'Clever', 'Bold',
-                                 'Fuzzy', 'Zappy', 'Nimble', 'Dusty', 'Gritty', 'Sly'];
-    private const NOUNS      = ['Miner', 'Sweeper', 'Digger', 'Scout', 'Explorer',
-                                 'Pioneer', 'Spelunker', 'Probe', 'Badger', 'Drone'];
-    private const COLORS     = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
-                                 '#3b82f6', '#8b5cf6', '#ec4899', '#f8fafc', '#94a3b8'];
+        'Fuzzy', 'Zappy', 'Nimble', 'Dusty', 'Gritty', 'Sly'];
+
+    private const NOUNS = ['Miner', 'Sweeper', 'Digger', 'Scout', 'Explorer',
+        'Pioneer', 'Spelunker', 'Probe', 'Badger', 'Drone'];
+
+    private const COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6',
+        '#3b82f6', '#8b5cf6', '#ec4899', '#f8fafc', '#94a3b8'];
 
     private bool $running = true;
 
     /** Current focus cell (board coordinates). Bot works within a radius of this point. */
     private int $focusX = -1;
+
     private int $focusY = -1;
 
     /** Chebyshev radius around the focus point to pull frontier cells from. */
@@ -53,15 +57,15 @@ class BotPlay extends Command
             $this->info('Bot stopping…');
         });
 
-        $player   = $this->createBotPlayer();
-        $room     = $this->option('room') ?: null;
+        $player = $this->createBotPlayer();
+        $room = $this->option('room') ?: null;
         $interval = max(1, (int) $this->option('interval'));
         $maxMoves = (int) $this->option('moves');
-        $done     = 0;
+        $done = 0;
         $timeoutUntil = 0; // unix ts when bot's mine-hit cooldown expires
 
         $this->info("Bot <comment>{$player->username}</comment> (ID {$player->id}) is ready. "
-            . ($maxMoves > 0 ? "Making {$maxMoves} moves." : 'Running until stopped.'));
+            .($maxMoves > 0 ? "Making {$maxMoves} moves." : 'Running until stopped.'));
 
         while ($this->running && ($maxMoves === 0 || $done < $maxMoves)) {
             // ── Respect mine-hit cooldown ─────────────────────────────────────
@@ -69,6 +73,7 @@ class BotPlay extends Command
                 $remaining = $timeoutUntil - time();
                 $this->line("  <comment>⏳ Timed out ({$remaining}s remaining)…</comment>");
                 sleep(min($interval, $remaining + 1));
+
                 continue;
             }
 
@@ -77,16 +82,23 @@ class BotPlay extends Command
                 ? GameBoard::where('slug', $room)->first()
                 : GameBoard::where('is_current', true)->first();
 
-            if (!$board) {
+            if (! $board) {
                 $this->error('Board not found.');
+
                 return self::FAILURE;
             }
 
             if ($board->status === 'won') {
                 $this->line('  Game is won — waiting for a new game…');
                 sleep($interval);
+
                 continue;
             }
+
+            // ── Mark the bot active on this board, same as a human's cursor poll ──
+            $player->current_board_id = $room ? $board->id : null;
+            $player->last_active_at = now();
+            $player->save();
 
             // ── Make one move ─────────────────────────────────────────────────
             $mineHit = $this->makeMove($player, $board, $room);
@@ -102,6 +114,7 @@ class BotPlay extends Command
         }
 
         $this->info("Bot finished after {$done} move(s).");
+
         return self::SUCCESS;
     }
 
@@ -113,24 +126,25 @@ class BotPlay extends Command
     private function makeMove(Player $player, GameBoard $board, ?string $room): bool
     {
         $mineSet = array_flip($board->mines ?? []);
-        $revMap  = array_flip(array_column($board->revealed ?? [], 0));
+        $revMap = array_flip(array_column($board->revealed ?? [], 0));
         $flagSet = $board->flaggedIdxSet();
 
         // Board not yet started — pick a start point, set focus, kick off mine generation
         if ($board->status === 'new' || empty($revMap)) {
-            $x = rand(5, $board->width  - 6);
+            $x = rand(5, $board->width - 6);
             $y = rand(5, $board->height - 6);
             $this->focusX = $x;
             $this->focusY = $y;
             $this->line("  🔲 First reveal at ({$x},{$y}) — generating mines");
             $this->doReveal($player, $board, $x, $y, $room);
+
             return false;
         }
 
         // Anchor focus to a random revealed cell on the very first move after load
         if ($this->focusX < 0) {
             $revIdxs = array_keys($revMap);
-            $anchor  = $revIdxs[array_rand($revIdxs)];
+            $anchor = $revIdxs[array_rand($revIdxs)];
             $this->focusX = $anchor % $board->width;
             $this->focusY = intdiv($anchor, $board->width);
         }
@@ -144,6 +158,7 @@ class BotPlay extends Command
             $allFrontier = array_merge($allSafe, $allMine);
             if (empty($allFrontier)) {
                 $this->line('  No frontier cells anywhere.');
+
                 return false;
             }
             $nearest = $this->nearestCell($allFrontier);
@@ -159,46 +174,50 @@ class BotPlay extends Command
         $roll = mt_rand(1, 1000);
 
         // ── Accidental mine hit (very rare) ───────────────────────────────────
-        if ($roll <= self::P_MINE && !empty($mineFrontier)) {
+        if ($roll <= self::P_MINE && ! empty($mineFrontier)) {
             $cell = $mineFrontier[array_rand($mineFrontier)];
             $this->line("  <error> 💥 Oops! Bot hits mine at ({$cell['x']},{$cell['y']}) </error>");
             $this->doMineHit($player, $board, $cell, $room);
             $this->focusX = $cell['x'];
             $this->focusY = $cell['y'];
+
             return true;
         }
 
         // ── Deduction-based flagging ───────────────────────────────────────────
         // If constraint analysis identified certain mines nearby, flag one of them
         // (skip occasionally so the bot doesn't instantly flag everything)
-        if (!empty($certainMines) && mt_rand(1, 100) <= 75) {
+        if (! empty($certainMines) && mt_rand(1, 100) <= 75) {
             $cell = $certainMines[array_rand($certainMines)];
             $this->line("  🚩 Flag (certain) at ({$cell['x']},{$cell['y']})");
             $this->doFlag($player, $board, $cell, $room);
             $this->focusX = $cell['x'];
             $this->focusY = $cell['y'];
+
             return false;
         }
 
         // ── Reveal a safe frontier cell ────────────────────────────────────────
-        if (!empty($safeFrontier)) {
+        if (! empty($safeFrontier)) {
             $cell = $safeFrontier[array_rand($safeFrontier)];
             $this->line("  🔲 Reveal at ({$cell['x']},{$cell['y']})");
             $this->doReveal($player, $board, $cell['x'], $cell['y'], $room);
             $this->focusX = $cell['x'];
             $this->focusY = $cell['y'];
+
             return false;
         }
 
         // ── Fallback: flag a remaining certain mine or any local mine ──────────
-        $toFlag = !empty($certainMines) ? $certainMines : $mineFrontier;
-        if (!empty($toFlag)) {
+        $toFlag = ! empty($certainMines) ? $certainMines : $mineFrontier;
+        if (! empty($toFlag)) {
             $cell = $toFlag[array_rand($toFlag)];
             $this->line("  🚩 Flag (fallback) at ({$cell['x']},{$cell['y']})");
             $this->doFlag($player, $board, $cell, $room);
             $this->focusX = $cell['x'];
             $this->focusY = $cell['y'];
         }
+
         return false;
     }
 
@@ -209,9 +228,9 @@ class BotPlay extends Command
     private function buildFrontier(GameBoard $board, array $revMap, array $flagSet, array $mineSet, int $radius = -1): array
     {
         $radius = $radius < 0 ? self::FOCUS_RADIUS : $radius;
-        $safe   = [];
-        $mine   = [];
-        $seen   = [];
+        $safe = [];
+        $mine = [];
+        $seen = [];
 
         foreach (array_keys($revMap) as $idx) {
             $cx = $idx % $board->width;
@@ -259,7 +278,7 @@ class BotPlay extends Command
         }
 
         $certain = [];
-        $seen    = [];
+        $seen = [];
 
         foreach ($countMap as $idx => $count) {
             $cx = $idx % $board->width;
@@ -270,14 +289,14 @@ class BotPlay extends Command
                 continue;
             }
 
-            $flaggedNeighbours   = 0;
+            $flaggedNeighbours = 0;
             $unrevealedUnflagged = [];
 
             foreach ($this->cellNeighbours($cx, $cy, $board) as [$nx, $ny]) {
                 $nIdx = $ny * $board->width + $nx;
                 if (isset($flagSet[$nIdx])) {
                     $flaggedNeighbours++;
-                } elseif (!isset($revMap[$nIdx])) {
+                } elseif (! isset($revMap[$nIdx])) {
                     $unrevealedUnflagged[] = ['idx' => $nIdx, 'x' => $nx, 'y' => $ny];
                 }
             }
@@ -287,11 +306,11 @@ class BotPlay extends Command
             // All unknowns must be mines
             if ($remainingMines > 0 && $remainingMines === count($unrevealedUnflagged)) {
                 foreach ($unrevealedUnflagged as $cell) {
-                    if (!isset($seen[$cell['idx']]) && !isset($flagSet[$cell['idx']])) {
+                    if (! isset($seen[$cell['idx']]) && ! isset($flagSet[$cell['idx']])) {
                         // Only include cells within the focus radius
                         if (max(abs($cell['x'] - $this->focusX), abs($cell['y'] - $this->focusY)) <= self::FOCUS_RADIUS) {
                             $seen[$cell['idx']] = true;
-                            $certain[]          = $cell;
+                            $certain[] = $cell;
                         }
                     }
                 }
@@ -306,15 +325,16 @@ class BotPlay extends Command
      */
     private function nearestCell(array $cells): array
     {
-        $best     = null;
+        $best = null;
         $bestDist = PHP_INT_MAX;
         foreach ($cells as $cell) {
             $d = ($cell['x'] - $this->focusX) ** 2 + ($cell['y'] - $this->focusY) ** 2;
             if ($d < $bestDist) {
                 $bestDist = $d;
-                $best     = $cell;
+                $best = $cell;
             }
         }
+
         return $best;
     }
 
@@ -336,24 +356,28 @@ class BotPlay extends Command
 
             $newCells = $fresh->floodReveal($x, $y, $player->id);
             $won = $fresh->isWon();
-            if ($won) $fresh->status = 'won';
+            if ($won) {
+                $fresh->status = 'won';
+            }
             $fresh->save();
 
-            if (empty($newCells)) return;
+            if (empty($newCells)) {
+                return;
+            }
 
             // ── Award score, exactly as a human player's reveal would ──────────
             $cellCount = count($newCells);
             if ($room) {
                 $bs = BoardScore::firstOrCreate(['board_id' => $fresh->id, 'player_id' => $player->id], ['score' => 0, 'cells_cleared' => 0]);
-                $oldCleared  = $bs->cells_cleared;
-                $milestones  = intdiv($oldCleared + $cellCount, 5) - intdiv($oldCleared, 5);
+                $oldCleared = $bs->cells_cleared;
+                $milestones = intdiv($oldCleared + $cellCount, 5) - intdiv($oldCleared, 5);
                 $bonusPoints = $milestones * 3;
                 $bs->increment('cells_cleared', $cellCount);
                 $bs->increment('score', $cellCount + $bonusPoints);
                 $newScore = $bs->fresh()->score;
             } else {
-                $oldCleared  = $player->cells_cleared;
-                $milestones  = intdiv($oldCleared + $cellCount, 5) - intdiv($oldCleared, 5);
+                $oldCleared = $player->cells_cleared;
+                $milestones = intdiv($oldCleared + $cellCount, 5) - intdiv($oldCleared, 5);
                 $bonusPoints = $milestones * 3;
                 $totalPoints = $cellCount + $bonusPoints;
                 $player->increment('cells_cleared', $cellCount);
@@ -372,7 +396,7 @@ class BotPlay extends Command
             }
 
             $chunks = array_chunk($newCells, 500);
-            $last   = count($chunks) - 1;
+            $last = count($chunks) - 1;
             foreach ($chunks as $i => $chunk) {
                 broadcast(new CellsRevealed(
                     $chunk,
@@ -398,16 +422,20 @@ class BotPlay extends Command
         $channel = $this->boardChannel($room);
 
         DB::transaction(function () use ($player, $board, $cell, $room, $channel) {
-            $fresh   = GameBoard::lockForUpdate()->find($board->id);
+            $fresh = GameBoard::lockForUpdate()->find($board->id);
             $flagSet = $fresh->flaggedIdxSet();
 
-            if (isset($flagSet[$cell['idx']])) return; // already flagged
+            if (isset($flagSet[$cell['idx']])) {
+                return;
+            } // already flagged
 
             $fresh->flagged = array_merge($fresh->flagged ?? [], [
                 [$cell['idx'], $player->id, time(), false],
             ]);
             $won = $fresh->isWon();
-            if ($won) $fresh->status = 'won';
+            if ($won) {
+                $fresh->status = 'won';
+            }
             $fresh->save();
 
             broadcast(new CellFlagged(
@@ -418,7 +446,7 @@ class BotPlay extends Command
             ));
 
             // Flagging the winning mine awards the same end-of-game bonus a player gets.
-            if ($won && !$room) {
+            if ($won && ! $room) {
                 Player::applyWinFlagBonuses($fresh->flagged, array_flip($fresh->mines ?? []));
             }
         });
@@ -426,9 +454,9 @@ class BotPlay extends Command
 
     private function doMineHit(Player $player, GameBoard $board, array $cell, ?string $room): void
     {
-        $channel  = $this->boardChannel($room);
+        $channel = $this->boardChannel($room);
         $cooldown = config('game.mine_cooldown', 180);
-        $until    = time() + $cooldown;
+        $until = time() + $cooldown;
 
         DB::transaction(function () use ($player, $board, $cell, $room, $channel, $until) {
             $fresh = GameBoard::lockForUpdate()->find($board->id);
@@ -437,7 +465,9 @@ class BotPlay extends Command
                 [$cell['idx'], $player->id, time(), true],
             ]);
             $won = $fresh->isWon();
-            if ($won) $fresh->status = 'won';
+            if ($won) {
+                $fresh->status = 'won';
+            }
             $fresh->save();
 
             // Same mine penalty a human player pays (scaled up under the High Stakes mutation).
@@ -479,13 +509,14 @@ class BotPlay extends Command
     private function cellNeighbours(int $x, int $y, GameBoard $board): array
     {
         $result = [];
-        foreach ([[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]] as [$dy, $dx]) {
+        foreach ([[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]] as [$dy, $dx]) {
             $nx = $x + $dx;
             $ny = $y + $dy;
             if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
                 $result[] = [$nx, $ny];
             }
         }
+
         return $result;
     }
 
@@ -505,18 +536,19 @@ class BotPlay extends Command
 
         $player = Player::create([
             'username' => $username,
-            'color'    => self::COLORS[array_rand(self::COLORS)],
+            'color' => self::COLORS[array_rand(self::COLORS)],
             'password' => Hash::make(str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT)),
         ]);
 
         $this->info("Created bot player: <comment>{$player->username}</comment> · color {$player->color} · ID {$player->id}");
+
         return $player;
     }
 
     private function generateUsername(): string
     {
         return self::ADJECTIVES[array_rand(self::ADJECTIVES)]
-             . self::NOUNS[array_rand(self::NOUNS)]
-             . rand(10, 99);
+             .self::NOUNS[array_rand(self::NOUNS)]
+             .rand(10, 99);
     }
 }

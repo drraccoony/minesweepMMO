@@ -1244,7 +1244,7 @@
             </div>
 
             {{-- Scrollable body: leaderboard + active players --}}
-            <div id="players-list" class="overflow-y-auto px-4 py-3 space-y-2">
+            <div id="players-list" class="overflow-y-auto px-4 py-3 space-y-1">
                 <p id="players-empty" class="text-slate-500 text-sm text-center py-6">No players right now.</p>
             </div>
 
