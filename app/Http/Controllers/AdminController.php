@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\CellsRevealed;
 use App\Events\GameReset;
 use App\Models\Achievement;
 use App\Models\BoardScore;
@@ -72,8 +73,11 @@ class AdminController extends Controller
             return redirect()->route('admin');
         }
 
+        $currentBoard = GameBoard::current();
+
         return view('admin-new-game', [
-            'activeMutations' => GameBoard::current()->mutations ?? [],
+            'activeMutations' => $currentBoard->mutations ?? [],
+            'currentBoard' => $currentBoard,
         ]);
     }
 
@@ -156,6 +160,43 @@ class AdminController extends Controller
 
         return redirect()->route('admin.new-game')->with('success',
             "New {$width}×{$height} game created with {$mineCount} mines.");
+    }
+
+    /**
+     * Administratively mark the current public board as won, applying the
+     * same win-flag bonus every player who validly flagged a mine would get
+     * from a natural win. games_won and lifetime-score folding still happen
+     * the normal way, the next time a new game is created.
+     */
+    public function forceCompleteBoard(): RedirectResponse
+    {
+        if (! session(self::SESSION_KEY)) {
+            abort(403);
+        }
+
+        $board = GameBoard::where('is_current', true)->first();
+
+        if (! $board) {
+            return redirect()->route('admin.new-game')->withErrors(['force_complete' => 'There is no current board to complete.']);
+        }
+        if ($board->status === 'won') {
+            return redirect()->route('admin.new-game')->withErrors(['force_complete' => 'The current board is already won.']);
+        }
+
+        DB::transaction(function () use ($board) {
+            $board->status = 'won';
+            $board->save();
+
+            $mineSet = array_flip($board->mines ?? []);
+            Player::applyWinFlagBonuses($board->flagged ?? [], $mineSet);
+        });
+
+        // Same event shape a natural win broadcasts via the triggering reveal
+        // (empty cells, status won) so every connected client picks it up
+        // exactly like an organic win — no dedicated frontend handling needed.
+        broadcast(new CellsRevealed([], 'won', 0, '', '', 0, 0, null, 'game'));
+
+        return redirect()->route('admin.new-game')->with('success', 'Current board marked as won — flag bonuses applied.');
     }
 
     public function settings(): View|RedirectResponse

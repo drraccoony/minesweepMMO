@@ -87,4 +87,50 @@ class BoardLeaderboardTest extends TestCase
         $previewResponse = $this->get(route('board.preview', ['token' => $board->preview_slug]));
         $previewResponse->assertOk();
     }
+
+    public function test_leaderboard_shows_mines_hit_from_the_stored_score_row(): void
+    {
+        $board = $this->makeBoard();
+        $player = $this->makePlayer('minehitter');
+        BoardScore::create(['board_id' => $board->id, 'player_id' => $player->id, 'score' => 5, 'cells_cleared' => 5, 'mines_hit' => 3]);
+
+        $response = $this->get(route('board.leaderboard', ['board' => $board->id]));
+
+        $response->assertOk();
+        $response->assertSee('3');
+    }
+
+    public function test_leaderboard_shows_flags_placed_derived_from_board_state(): void
+    {
+        $board = $this->makeBoard();
+        $board->update(['mines' => [1, 2], 'flagged' => [[1, 0], [2, 0]]]);
+        $player = $this->makePlayer('flagger');
+        $board->update(['flagged' => [[1, $player->id], [2, $player->id], [3, $player->id]]]);
+        BoardScore::create(['board_id' => $board->id, 'player_id' => $player->id, 'score' => 0, 'cells_cleared' => 0]);
+
+        $response = $this->get(route('board.leaderboard', ['board' => $board->id]));
+
+        $response->assertOk();
+        // 3 flagged cells attributed to this player, regardless of whether they were mines.
+        $response->assertSeeInOrder(['flagger', '3']);
+    }
+
+    public function test_win_flag_bonus_helper_text_shown_only_when_a_score_has_one(): void
+    {
+        $board = $this->makeBoard();
+        $player = $this->makePlayer('bonusplayer');
+        BoardScore::create(['board_id' => $board->id, 'player_id' => $player->id, 'score' => 20, 'cells_cleared' => 10, 'win_flag_bonus' => 5]);
+
+        $response = $this->get(route('board.leaderboard', ['board' => $board->id]));
+        $response->assertOk();
+        $response->assertSee('win-flag bonus');
+
+        $plainBoard = $this->makeBoard();
+        $plainPlayer = $this->makePlayer('noflagplayer');
+        BoardScore::create(['board_id' => $plainBoard->id, 'player_id' => $plainPlayer->id, 'score' => 20, 'cells_cleared' => 10]);
+
+        $plainResponse = $this->get(route('board.leaderboard', ['board' => $plainBoard->id]));
+        $plainResponse->assertOk();
+        $plainResponse->assertDontSee('win-flag bonus');
+    }
 }

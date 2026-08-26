@@ -34,9 +34,10 @@ class BackfillBoardScores extends Command
 
         $this->warn('Reconstructed scores are an upper bound, not exact: mine-hit penalties were '
             .'never persisted per-board and can\'t be recovered, so anyone who hit a mine during a '
-            .'backfilled game will show a higher score than they actually had. Cells cleared and the '
-            .'win-flag bonus (for won boards) are exact. Players who only hit mines and never cleared '
-            .'a cell or placed a valid flag leave no trace and can\'t be recovered at all.');
+            .'backfilled game will show a higher score than they actually had, and mines_hit will '
+            .'show as 0 for every backfilled board. Cells cleared and the win-flag bonus (for won '
+            .'boards) are exact. Players who only hit mines and never cleared a cell or placed a '
+            .'valid flag leave no trace and can\'t be recovered at all.');
 
         $rows = [];
         $insertedTotal = 0;

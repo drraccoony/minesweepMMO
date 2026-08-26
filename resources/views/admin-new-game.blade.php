@@ -103,6 +103,28 @@
             </div>
         </div>
         @endif
+
+        {{-- Force complete current board --}}
+        <div class="mt-4 pt-3 border-t border-slate-700">
+            <p class="text-xs text-slate-400 mb-1.5">
+                Current board:
+                <span class="font-mono text-slate-300">{{ $currentBoard->width }}×{{ $currentBoard->height }}</span>
+                <span class="text-slate-600">&mdash; {{ $currentBoard->status }}</span>
+            </p>
+            @if ($currentBoard->status === 'won')
+                <p class="text-xs text-slate-500">Already won — create a new game to start another.</p>
+            @else
+                <form method="POST" action="{{ route('admin.new-game.force-complete') }}"
+                      onsubmit="return confirm('Force complete the current {{ $currentBoard->width }}×{{ $currentBoard->height }} board? This marks it as won and awards the win-flag bonus to everyone with a valid flag on a mine, exactly like a natural win.')">
+                    @csrf
+                    <button type="submit"
+                            class="w-full py-2 rounded-lg bg-amber-700 hover:bg-amber-600 active:bg-amber-800
+                                   font-semibold transition text-white text-sm">
+                        Force Complete Current Board
+                    </button>
+                </form>
+            @endif
+        </div>
     </div>
 
     {{-- Board preview --}}

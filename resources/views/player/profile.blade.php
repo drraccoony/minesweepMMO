@@ -349,9 +349,6 @@
                         <td class="py-2 pr-4 text-right tabular-nums font-mono
                                    {{ $bs->score >= 0 ? 'text-emerald-400' : 'text-red-400' }}">
                             {{ number_format($bs->score) }}
-                            @if ($bs->win_flag_bonus)
-                                <span class="text-xs text-amber-400 ml-0.5">+{{ number_format($bs->win_flag_bonus) }}</span>
-                            @endif
                         </td>
                         <td class="py-2 pr-4 text-right tabular-nums text-slate-300">
                             {{ number_format($bs->cells_cleared) }}

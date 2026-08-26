@@ -70,6 +70,7 @@ Route::post('/admin/logout', [AdminController::class, 'logout'])->name('admin.lo
 
 Route::get('/admin/new-game', [AdminController::class, 'newGameForm'])->name('admin.new-game');
 Route::post('/admin/new-game', [AdminController::class, 'newGame'])->name('admin.new-game.store');
+Route::post('/admin/new-game/force-complete', [AdminController::class, 'forceCompleteBoard'])->name('admin.new-game.force-complete');
 
 Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
 Route::post('/admin/toggle-chording', [AdminController::class, 'toggleChording'])->name('admin.toggle-chording');

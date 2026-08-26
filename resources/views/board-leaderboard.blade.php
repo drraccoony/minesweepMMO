@@ -74,6 +74,13 @@
                 <p class="text-sm text-slate-500">No scores recorded for this board yet.</p>
             </div>
         @else
+            @if ($scores->contains(fn ($bs) => $bs->win_flag_bonus > 0))
+                <p class="text-xs text-slate-400 mb-3">
+                    <span class="text-amber-400 font-mono">+N</span> next to a score is the
+                    win-flag bonus — already included in the total, it's just a breakdown of how many
+                    mines that player correctly flagged when the game was won.
+                </p>
+            @endif
             <div class="overflow-x-auto">
                 <table class="w-full min-w-max text-sm">
                     <thead>
@@ -82,7 +89,7 @@
                             <th class="pb-2 pr-4">Player</th>
                             <th class="pb-2 pr-4 text-right">Score</th>
                             <th class="pb-2 pr-4 text-right">Cells</th>
-                            <th class="pb-2 pr-4 text-right">Flags</th>
+                            {{-- <th class="pb-2 pr-4 text-right">Flags</th> --}}
                             <th class="pb-2 text-right">Mines hit</th>
                         </tr>
                     </thead>
@@ -116,9 +123,9 @@
                                 <td class="py-2 pr-4 text-right tabular-nums text-slate-300">
                                     {{ number_format($bs->cells_cleared) }}
                                 </td>
-                                <td class="py-2 pr-4 text-right tabular-nums text-slate-300">
+                                {{-- <td class="py-2 pr-4 text-right tabular-nums text-slate-300">
                                     {{ number_format($bs->flags_placed) }}
-                                </td>
+                                </td> --}}
                                 <td class="py-2 text-right tabular-nums {{ $bs->mines_hit > 0 ? 'text-red-400' : 'text-slate-300' }}">
                                     {{ number_format($bs->mines_hit) }}
                                 </td>
