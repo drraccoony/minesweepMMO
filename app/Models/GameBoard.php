@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Casts\PackedRevealedCast;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 
 class GameBoard extends Model
 {
@@ -10,11 +12,20 @@ class GameBoard extends Model
 
     protected $casts = [
         'mines' => 'array',   // [idx, ...]
-        'revealed' => 'array',   // [[idx, count], ...]
+        'revealed' => PackedRevealedCast::class,   // packed hex string; [[idx, count, player_id], ...] in PHP
         'flagged' => 'array',   // [[idx, player_id], ...]
         'mutations' => 'array',   // ['hardcore', 'high_stakes', ...]
         'chording_enabled' => 'boolean',
     ];
+
+    /**
+     * Bust the cached `/game/state` payload whenever a board is written to,
+     * from any code path — reveal/flag/chord/reset/admin actions included.
+     */
+    protected static function booted(): void
+    {
+        static::saved(fn (self $board) => Cache::forget("board_state:{$board->id}"));
+    }
 
     // ─── Factory ─────────────────────────────────────────────────────────────
 
@@ -104,9 +115,47 @@ class GameBoard extends Model
      */
     public function floodReveal(int $x, int $y, int $playerId = 0): array
     {
-        $mineSet = array_flip($this->mines ?? []);
+        [$revMap, $playerMap, $flagSet, $mineSet] = $this->freshLookupMaps();
 
-        // Build O(1) lookup maps from stored tuples
+        $newPairs = $this->floodRevealInto($revMap, $playerMap, $flagSet, $mineSet, $x, $y, $playerId);
+
+        $this->revealed = $this->pairsFromMaps($revMap, $playerMap);
+
+        return $newPairs;
+    }
+
+    /**
+     * Flood-reveal from multiple seed cells (e.g. every safe neighbour in a
+     * chord), building the lookup maps and persisting `revealed` only once
+     * for the whole batch instead of once per seed cell.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $cells  [x, y] pairs to flood-reveal from
+     * @return array<int, array{0: int, 1: int}> all newly revealed [idx, count] pairs, combined
+     */
+    public function floodRevealBatch(array $cells, int $playerId = 0): array
+    {
+        [$revMap, $playerMap, $flagSet, $mineSet] = $this->freshLookupMaps();
+
+        $allNewPairs = [];
+        foreach ($cells as [$x, $y]) {
+            array_push($allNewPairs, ...$this->floodRevealInto($revMap, $playerMap, $flagSet, $mineSet, $x, $y, $playerId));
+        }
+
+        if (! empty($allNewPairs)) {
+            $this->revealed = $this->pairsFromMaps($revMap, $playerMap);
+        }
+
+        return $allNewPairs;
+    }
+
+    /**
+     * Build the idx-keyed lookup maps once, for a caller that will run one or
+     * more flood-reveals against the board's current state.
+     *
+     * @return array{0: array<int, int>, 1: array<int, int>, 2: array<int, bool>, 3: array<int, bool>}
+     */
+    private function freshLookupMaps(): array
+    {
         $revMap = [];   // idx => count
         $playerMap = [];   // idx => player_id (preserved for pre-existing cells)
         foreach ($this->revealed ?? [] as $entry) {
@@ -114,8 +163,22 @@ class GameBoard extends Model
             $playerMap[$entry[0]] = $entry[2] ?? 0;
         }
 
-        $flagSet = $this->flaggedIdxSet();
+        return [$revMap, $playerMap, $this->flaggedIdxSet(), array_flip($this->mines ?? [])];
+    }
 
+    /**
+     * Core BFS flood-reveal, mutating the given lookup maps in place so
+     * callers can run it repeatedly (e.g. once per chord neighbour) without
+     * rebuilding the maps or re-persisting `revealed` on every call.
+     *
+     * @param  array<int, int>  $revMap  idx => count, mutated in place
+     * @param  array<int, int>  $playerMap  idx => player_id, mutated in place
+     * @param  array<int, bool>  $flagSet
+     * @param  array<int, bool>  $mineSet
+     * @return array<int, array{0: int, 1: int}> newly revealed [idx, count] pairs
+     */
+    private function floodRevealInto(array &$revMap, array &$playerMap, array $flagSet, array $mineSet, int $x, int $y, int $playerId): array
+    {
         $startIdx = $y * $this->width + $x;
 
         // Skip if already revealed or flagged
@@ -152,14 +215,22 @@ class GameBoard extends Model
             }
         }
 
-        // Persist revealed as [[idx, count, player_id], ...]
+        return $newPairs;
+    }
+
+    /**
+     * @param  array<int, int>  $revMap
+     * @param  array<int, int>  $playerMap
+     * @return array<int, array{0: int, 1: int, 2: int}>
+     */
+    private function pairsFromMaps(array $revMap, array $playerMap): array
+    {
         $pairs = [];
         foreach ($revMap as $idx => $count) {
             $pairs[] = [$idx, $count, $playerMap[$idx] ?? 0];
         }
-        $this->revealed = $pairs;
 
-        return $newPairs;
+        return $pairs;
     }
 
     public function isWon(): bool

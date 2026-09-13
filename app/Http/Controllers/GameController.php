@@ -215,36 +215,49 @@ class GameController extends Controller
             $board = GameBoard::current();
         }
 
-        $rawFlagged = $board->flagged ?? [];
-        $flaggedForClient = [];
-        if (! empty($rawFlagged) && is_array($rawFlagged[0])) {
-            $players = Player::whereIn('id', array_unique(array_column($rawFlagged, 1)))
-                ->get()->keyBy('id');
-            $flaggedForClient = array_map(function ($p) use ($players) {
-                $player = $players[$p[1]] ?? null;
+        // The expensive part — decoding revealed/flagged and resolving player
+        // attribution — only changes when the board itself is saved, so it's
+        // cached per board id and busted by GameBoard's `saved` hook. Anything
+        // that's per-viewer (player_id/player/timeout_until/is_admin) or that
+        // can change without a board save (the admin-toggled cache flags) stays
+        // outside the cache and is computed fresh on every request.
+        $boardPayload = Cache::remember("board_state:{$board->id}", now()->addMinutes(10), function () use ($board, $room) {
+            $rawFlagged = $board->flagged ?? [];
+            $flaggedForClient = [];
+            if (! empty($rawFlagged) && is_array($rawFlagged[0])) {
+                $players = Player::whereIn('id', array_unique(array_column($rawFlagged, 1)))
+                    ->get()->keyBy('id');
+                $flaggedForClient = array_map(function ($p) use ($players) {
+                    $player = $players[$p[1]] ?? null;
 
-                return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool) ($p[3] ?? false), $p[2] ?? null];
-            }, $rawFlagged);
-        }
-
-        // Build revealer lookup for heatmap: player_id => {color, username}
-        $rawRevealed = $board->revealed ?? [];
-        $revealerIds = array_filter(array_unique(array_column($rawRevealed, 2)), fn ($id) => $id > 0);
-        $revealers = [];
-        if (! empty($revealerIds)) {
-            foreach (Player::whereIn('id', $revealerIds)->get(['id', 'color', 'username']) as $p) {
-                $revealers[$p->id] = ['color' => $p->color, 'username' => $p->username];
+                    return [$p[0], $player?->color ?? '#94a3b8', $player?->username ?? '?', (bool) ($p[3] ?? false), $p[2] ?? null];
+                }, $rawFlagged);
             }
-        }
 
-        return response()->json([
-            'width' => $board->width,
-            'height' => $board->height,
-            'mine_count' => $board->mine_count,
-            'status' => $board->status,
-            'revealed' => $rawRevealed,
-            'revealers' => $revealers,
-            'flagged' => $flaggedForClient,
+            // Build revealer lookup for heatmap: player_id => {color, username}
+            $rawRevealed = $board->revealed ?? [];
+            $revealerIds = array_filter(array_unique(array_column($rawRevealed, 2)), fn ($id) => $id > 0);
+            $revealers = [];
+            if (! empty($revealerIds)) {
+                foreach (Player::whereIn('id', $revealerIds)->get(['id', 'color', 'username']) as $p) {
+                    $revealers[$p->id] = ['color' => $p->color, 'username' => $p->username];
+                }
+            }
+
+            return [
+                'width' => $board->width,
+                'height' => $board->height,
+                'mine_count' => $board->mine_count,
+                'status' => $board->status,
+                'revealed' => $rawRevealed,
+                'revealers' => $revealers,
+                'flagged' => $flaggedForClient,
+                'mutations' => $room ? [] : ($board->mutations ?? []),
+                'room_name' => $room ? $board->name : null,
+            ];
+        });
+
+        return response()->json($boardPayload + [
             'player_id' => $player?->id,
             'player' => $player ? (function () use ($player, $room, $board) {
                 if ($room) {
@@ -261,8 +274,6 @@ class GameController extends Controller
                 ? (bool) $board->chording_enabled
                 : (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'private_rooms_enabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
-            'mutations' => $room ? [] : ($board->mutations ?? []),
-            'room_name' => $room ? $board->name : null,
         ]);
     }
 
@@ -759,8 +770,12 @@ class GameController extends Controller
                 return ['result' => ['ok' => false, 'reason' => 'flag_count_mismatch']];
             }
 
-            // Reveal every unflagged, unrevealed neighbour (stopping immediately on a mine)
-            $allNewCells = [];
+            // Walk unflagged, unrevealed neighbours in order; stop entirely at the
+            // first mine (matching the original per-neighbour early-exit), collecting
+            // the safe ones so they can be flood-revealed in a single batch call
+            // instead of once per neighbour.
+            $safeCellsToReveal = [];
+            $mineHitIdx = null;
             foreach ($neighbours as [$nx, $ny]) {
                 $nIdx = $ny * $board->width + $nx;
                 if (isset($flagSet[$nIdx]) || isset($revMap[$nIdx])) {
@@ -768,37 +783,38 @@ class GameController extends Controller
                 }
 
                 if (isset($mineSet[$nIdx])) {
-                    $board->flagged = array_merge($board->flagged ?? [], [[$nIdx, $player->id, time(), true]]);
-                    if ($board->isWon()) {
-                        $board->status = 'won';
-                    }
-                    $board->save();
-                    $txData = [
-                        'result' => ['__mine_hit' => true, 'idx' => $nIdx],
-                        'finalStatus' => $board->status,
-                        'boardId' => $board->id,
-                        'mutations' => $board->mutations ?? [],
-                    ];
-                    if ($board->status === 'won') {
-                        $txData['flagged'] = $board->flagged;
-                        $txData['mineSet'] = array_flip($board->mines ?? []);
-                    }
-
-                    return $txData;
+                    $mineHitIdx = $nIdx;
+                    break;
                 }
 
-                $newCells = $board->floodReveal($nx, $ny, $player->id);
-                foreach ($newCells as [$ci, $cc]) {
-                    $revMap[$ci] = $cc;   // keep local map current for subsequent iterations
-                    $allNewCells[$ci] = [$ci, $cc];
+                $safeCellsToReveal[] = [$nx, $ny];
+            }
+
+            $allNewCells = $safeCellsToReveal ? $board->floodRevealBatch($safeCellsToReveal, $player->id) : [];
+
+            if ($mineHitIdx !== null) {
+                $board->flagged = array_merge($board->flagged ?? [], [[$mineHitIdx, $player->id, time(), true]]);
+                if ($board->isWon()) {
+                    $board->status = 'won';
                 }
+                $board->save();
+                $txData = [
+                    'result' => ['__mine_hit' => true, 'idx' => $mineHitIdx],
+                    'finalStatus' => $board->status,
+                    'boardId' => $board->id,
+                    'mutations' => $board->mutations ?? [],
+                ];
+                if ($board->status === 'won') {
+                    $txData['flagged'] = $board->flagged;
+                    $txData['mineSet'] = array_flip($board->mines ?? []);
+                }
+
+                return $txData;
             }
 
             if (empty($allNewCells)) {
                 return ['result' => ['ok' => true, 'status' => $board->status, 'cells' => []], 'chunks' => [], 'finalStatus' => $board->status];
             }
-
-            $allNewCells = array_values($allNewCells);
 
             if ($board->isWon()) {
                 $board->status = 'won';
