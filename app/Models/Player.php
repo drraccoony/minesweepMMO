@@ -25,6 +25,8 @@ class Player extends Model
         'mines_hit',
         'best_score',
         'lifetime_cells_cleared',
+        'correct_flags',
+        'incorrect_flags',
         'last_active_at',
         'last_ip',
         'user_agent',
@@ -103,6 +105,39 @@ class Player extends Model
         $this->last_ip = $request->ip();
         $this->user_agent = substr((string) $request->userAgent(), 0, 512);
         $this->save();
+    }
+
+    /**
+     * The maximum number of active flags this player may have on a board at once.
+     *
+     * Starts from the configured base limit and grows with demonstrated skill:
+     * bonuses for lifetime cells revealed and for flags confirmed correct, minus
+     * a penalty for flags confirmed incorrect (see AutoUnflagCell, which is the
+     * single source of truth for correct/incorrect flag counts). This rewards
+     * genuine players with more room over time while leaving players who spam
+     * flags at random capped near — or below — the base limit.
+     */
+    public function flagLimit(): int
+    {
+        $cellsRevealed = $this->lifetime_cells_cleared + $this->cells_cleared;
+
+        $revealBonus = intdiv($cellsRevealed, config('game.flag_limit_cells_per_bonus'))
+            * config('game.flag_limit_cells_bonus');
+
+        $correctBonus = intdiv($this->correct_flags, config('game.flag_limit_correct_flags_per_bonus'))
+            * config('game.flag_limit_correct_flags_bonus');
+
+        $incorrectPenalty = intdiv($this->incorrect_flags, config('game.flag_limit_incorrect_flags_per_penalty'))
+            * config('game.flag_limit_incorrect_flags_penalty');
+
+        $base = config('game.flag_limit');
+        $limit = $base + $revealBonus + $correctBonus - $incorrectPenalty;
+
+        // The floor never lifts a fresh player above the configured base limit —
+        // it only stops penalties from driving a bad actor too close to zero.
+        $floor = min($base, config('game.flag_limit_min'));
+
+        return max($limit, $floor);
     }
 
     /**

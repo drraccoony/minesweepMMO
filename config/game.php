@@ -10,8 +10,23 @@ return [
     | Maximum number of flags a single player may have on the board at one time.
     | Set GAME_FLAG_LIMIT in your .env to override the default.
     |
+    | This base limit grows for players who demonstrate genuine skill — extra
+    | flags are earned for cells they've legitimately revealed (lifetime) and
+    | for flags they've placed that turned out to be correct (confirmed once
+    | the flag survives 10 minutes without being disproven, or the cell is
+    | proven a mine). Flags that turn out wrong shrink the limit instead, so
+    | players spamming flags at random gain little to nothing while players
+    | who reveal and flag accurately unlock more room. See Player::flagLimit().
+    |
     */
     'flag_limit' => (int) env('GAME_FLAG_LIMIT', 600),
+    'flag_limit_min' => (int) env('GAME_FLAG_LIMIT_MIN', 100),
+    'flag_limit_cells_per_bonus' => (int) env('GAME_FLAG_LIMIT_CELLS_PER_BONUS', 250),
+    'flag_limit_cells_bonus' => (int) env('GAME_FLAG_LIMIT_CELLS_BONUS', 10),
+    'flag_limit_correct_flags_per_bonus' => (int) env('GAME_FLAG_LIMIT_CORRECT_FLAGS_PER_BONUS', 5),
+    'flag_limit_correct_flags_bonus' => (int) env('GAME_FLAG_LIMIT_CORRECT_FLAGS_BONUS', 25),
+    'flag_limit_incorrect_flags_per_penalty' => (int) env('GAME_FLAG_LIMIT_INCORRECT_FLAGS_PER_PENALTY', 5),
+    'flag_limit_incorrect_flags_penalty' => (int) env('GAME_FLAG_LIMIT_INCORRECT_FLAGS_PENALTY', 25),
 
     /*
     |--------------------------------------------------------------------------

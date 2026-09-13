@@ -615,11 +615,12 @@ class GameController extends Controller
                 array_splice($flaggedPairs, $existingKey, 1);
                 $isFlagged = false;
             } else {
-                // Cap: max active flags per player (GAME_FLAG_LIMIT in .env)
-                $flagLimit = config('game.flag_limit');
+                // Cap: max active flags per player. Grows with demonstrated skill —
+                // see Player::flagLimit().
+                $flagLimit = $player->flagLimit();
                 $playerFlagCount = count(array_filter($flaggedPairs, fn ($e) => $e[1] === $playerId));
                 if ($playerFlagCount >= $flagLimit) {
-                    return ['result' => ['ok' => false, 'reason' => 'flag_limit'], 'event' => null];
+                    return ['result' => ['ok' => false, 'reason' => 'flag_limit', 'limit' => $flagLimit], 'event' => null];
                 }
                 $placedAt = time();
                 $flaggedPairs[] = [$idx, $playerId, $placedAt];

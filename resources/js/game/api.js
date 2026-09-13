@@ -203,7 +203,7 @@ export async function apiFlag(x, y) {
         }
         if (data.reason === 'out_of_territory') showToast('⚔️ You can only flag cells adjacent to your territory');
         else if (data.reason === 'rate_limited') showToast('⚠️ Flagging too fast — slow down!!');
-        else if (data.reason === 'flag_limit') showToast('🚩 Flag limit reached (max 60)');
+        else if (data.reason === 'flag_limit') showToast(`🚩 Flag limit reached (max ${data.limit ?? '?'}) — reveal and flag mines accurately to raise it`);
         return;
     }
     // Reconcile with authoritative server data (e.g. exact placedAt timestamp)
