@@ -5,26 +5,34 @@ namespace App\Casts;
 use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
 
 /**
- * Packs `revealed` cells into a fixed-size binary buffer instead of a JSON
- * array that grows — and gets slower to decode/encode — for the life of a
- * board, holding the "current" public board's row lock longer with every
- * click as more of the board fills in.
+ * Packs `revealed` cells into a compact binary buffer instead of a JSON array
+ * — sized by how many cells are actually revealed, not by board area, so an
+ * early- or mid-game board (the vast majority of a board's lifetime) stays
+ * cheap to encode/decode on every single click.
  *
- * Buffer layout: `width * height * self::RECORD_SIZE` bytes, no delimiters.
- * For cell `idx` (`idx = y * width + x`, the same offset convention used
- * everywhere else in the app), the record at byte offset `idx * RECORD_SIZE`
- * is:
- *   - byte 0: adjacent-mine count 0-8, or `self::UNREVEALED` (0xFF) meaning
- *     "not revealed"
- *   - bytes 1-4: revealer player_id as unsigned 32-bit little-endian, 0 = none
+ * Buffer layout: a 1-byte `self::SPARSE_MARKER` header, then one 9-byte
+ * record per revealed cell, in no particular order:
+ *   - bytes 0-3: cell idx (`idx = y * width + x`) as unsigned 32-bit little-endian
+ *   - byte 4: adjacent-mine count 0-8
+ *   - bytes 5-8: revealer player_id as unsigned 32-bit little-endian, 0 = none
  *
- * The buffer itself is stored hex-encoded (`bin2hex`) rather than as raw
- * bytes: PDO's pgsql driver sends string parameters as text over the wire,
- * and Postgres validates arbitrary byte values like 0xFF against the client
- * encoding (UTF-8) before it ever reaches the `bytea` column, rejecting them.
- * Hex text sidesteps that entirely and stays trivially portable across
- * Postgres/MySQL/SQLite — at 10 bytes/cell instead of 5, still a fixed cost
- * far below JSON's per-entry, ever-growing overhead.
+ * The buffer is stored hex-encoded (`bin2hex`) rather than as raw bytes:
+ * PDO's pgsql driver sends string parameters as text over the wire, and
+ * Postgres validates arbitrary byte values against the client encoding
+ * (UTF-8) before it ever reaches the `bytea` column, rejecting them. Hex
+ * text sidesteps that entirely and stays trivially portable across
+ * Postgres/MySQL/SQLite.
+ *
+ * A previous version of this cast used a fixed-size buffer addressed
+ * positionally by idx (`width * height * 5` bytes, always, however few
+ * cells were actually revealed) to get O(1) lookups. In practice that traded
+ * a real problem (JSON parsing cost growing across a board's life) for a
+ * worse one: every board, even one with a single revealed cell, paid the
+ * full board-area encode/decode cost on every click. `self::SPARSE_MARKER`
+ * (a byte value no legacy record could start with — legacy byte 0 is always
+ * a count 0-8 or the legacy `0xFF` "unrevealed" sentinel) lets `unpack()`
+ * tell the two formats apart, so already-migrated rows keep decoding
+ * correctly while every new write uses the sparse layout.
  *
  * `get()`/`set()` still deal in the `[[idx, count, player_id], ...]` array
  * shape every consumer (GameController, BoardController,
@@ -36,9 +44,34 @@ use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
  */
 class PackedRevealedCast implements CastsAttributes
 {
+    /** Legacy fixed-buffer format's "not revealed" sentinel byte. */
     public const UNREVEALED = 0xFF;
 
-    public const RECORD_SIZE = 5;
+    /** Legacy fixed-buffer format's per-cell record size, in bytes. */
+    public const LEGACY_RECORD_SIZE = 5;
+
+    /**
+     * Leading byte identifying the current sparse format. Chosen outside
+     * {0..8, 0xFF} so it can never be mistaken for the first byte of a
+     * legacy fixed-buffer record.
+     */
+    public const SPARSE_MARKER = 0xFE;
+
+    /** Sparse format's per-entry record size, in bytes (idx + count + player_id). */
+    public const SPARSE_RECORD_SIZE = 9;
+
+    /**
+     * Per-model memoization of the last decoded value, keyed by model
+     * instance so unrelated boards never share a cache slot. A single reveal
+     * request reads `$board->revealed` several times (already-revealed
+     * checks, flood-reveal, win check) before writing it once; custom cast
+     * classes aren't covered by Eloquent's built-in attribute-cast cache
+     * (that only applies when `get()` returns an object), so without this
+     * every one of those reads re-parsed the buffer from scratch.
+     *
+     * @var \WeakMap<object, array{0: ?string, 1: array<int, array{0: int, 1: int, 2: int}>}>|null
+     */
+    private static ?\WeakMap $cache = null;
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -46,7 +79,17 @@ class PackedRevealedCast implements CastsAttributes
      */
     public function get($model, string $key, $value, array $attributes): array
     {
-        return self::unpack($value, (int) ($attributes['width'] ?? $model->width), (int) ($attributes['height'] ?? $model->height));
+        self::$cache ??= new \WeakMap;
+
+        $cached = self::$cache[$model] ?? null;
+        if ($cached !== null && $cached[0] === $value) {
+            return $cached[1];
+        }
+
+        $result = self::unpack($value, (int) ($attributes['width'] ?? $model->width), (int) ($attributes['height'] ?? $model->height));
+        self::$cache[$model] = [$value, $result];
+
+        return $result;
     }
 
     /**
@@ -60,12 +103,12 @@ class PackedRevealedCast implements CastsAttributes
 
     /**
      * @param  array<int, array{0: int, 1: int, 2?: int}>  $pairs
-     * @return string hex-encoded fixed-size buffer, safe to store as text on any DB engine
+     * @return string hex-encoded sparse buffer, safe to store as text on any DB engine
      */
     public static function pack(array $pairs, int $width, int $height): string
     {
         $area = $width * $height;
-        $buffer = str_repeat(chr(self::UNREVEALED)."\x00\x00\x00\x00", $area);
+        $buffer = chr(self::SPARSE_MARKER);
 
         foreach ($pairs as $entry) {
             $idx = (int) $entry[0];
@@ -73,21 +116,17 @@ class PackedRevealedCast implements CastsAttributes
                 continue;
             }
 
-            $count = min((int) $entry[1], self::UNREVEALED - 1);
+            $count = min((int) $entry[1], 8);
             $playerId = (int) ($entry[2] ?? 0);
 
-            $offset = $idx * self::RECORD_SIZE;
-            $record = pack('CV', $count, $playerId);
-            for ($i = 0; $i < self::RECORD_SIZE; $i++) {
-                $buffer[$offset + $i] = $record[$i];
-            }
+            $buffer .= pack('VCV', $idx, $count, $playerId);
         }
 
         return bin2hex($buffer);
     }
 
     /**
-     * @param  ?string  $hex  hex-encoded buffer as produced by pack()
+     * @param  ?string  $hex  hex-encoded buffer as produced by pack(), current or legacy format
      * @return array<int, array{0: int, 1: int, 2: int}>
      */
     public static function unpack(?string $hex, int $width, int $height): array
@@ -97,11 +136,47 @@ class PackedRevealedCast implements CastsAttributes
         }
 
         $buffer = hex2bin($hex);
+        if ($buffer === false || $buffer === '') {
+            return [];
+        }
+
+        if (ord($buffer[0]) === self::SPARSE_MARKER) {
+            return self::unpackSparse($buffer);
+        }
+
+        return self::unpackLegacyFixed($buffer, $width, $height);
+    }
+
+    /**
+     * @return array<int, array{0: int, 1: int, 2: int}>
+     */
+    private static function unpackSparse(string $buffer): array
+    {
+        $pairs = [];
+        $len = strlen($buffer);
+
+        for ($offset = 1; $offset + self::SPARSE_RECORD_SIZE <= $len; $offset += self::SPARSE_RECORD_SIZE) {
+            $record = unpack('Vidx/Ccount/VplayerId', $buffer, $offset);
+            $pairs[] = [$record['idx'], $record['count'], $record['playerId']];
+        }
+
+        return $pairs;
+    }
+
+    /**
+     * Decodes a buffer written by the previous fixed-size, area-addressed
+     * format, so rows migrated before this change keep working until they're
+     * next saved (at which point they're rewritten in the sparse format).
+     *
+     * @return array<int, array{0: int, 1: int, 2: int}>
+     */
+    private static function unpackLegacyFixed(string $buffer, int $width, int $height): array
+    {
         $area = $width * $height;
         $pairs = [];
 
         for ($idx = 0; $idx < $area; $idx++) {
-            $offset = $idx * self::RECORD_SIZE;
+            $offset = $idx * self::LEGACY_RECORD_SIZE;
             if (! isset($buffer[$offset])) {
                 break;
             }
