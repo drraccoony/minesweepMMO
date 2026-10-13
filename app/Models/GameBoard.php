@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Casts\PackedRevealedCast;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
@@ -66,6 +67,116 @@ class GameBoard extends Model
         $this->revealedMapMemo = [$raw, $map];
 
         return $map;
+    }
+
+    /**
+     * Load the board without its `mines` column, selecting only a digest of it
+     * instead. `mines` never changes after the first click but is ~1MB on a
+     * large board, so it's fetched lazily from a local cache keyed by that
+     * digest (see `getAttribute()`) rather than re-read from the database on
+     * every reveal. Only applies on Postgres; elsewhere it's a plain select.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeWithDeferredMines(Builder $query): void
+    {
+        if ($query->getQuery()->getConnection()->getDriverName() !== 'pgsql') {
+            return;
+        }
+
+        $query->select(['id', 'width', 'height', 'mine_count', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'created_at', 'updated_at'])
+            ->selectRaw('md5(mines::text) as mines_digest');
+    }
+
+    /**
+     * Hydrate a deferred `mines` attribute on first access.
+     */
+    public function getAttribute($key)
+    {
+        if ($key === 'mines' && $this->exists && ! array_key_exists('mines', $this->attributes) && isset($this->attributes['mines_digest'])) {
+            $this->hydrateDeferredMines((string) $this->attributes['mines_digest']);
+        }
+
+        return parent::getAttribute($key);
+    }
+
+    private function hydrateDeferredMines(string $digest): void
+    {
+        $raw = null;
+        try {
+            $raw = Cache::store('file')->get("board_mines:{$this->id}:{$digest}");
+        } catch (\Throwable) {
+            // An unreadable local cache must never fail a reveal; fall through to the database.
+        }
+
+        if (! is_string($raw)) {
+            $raw = (string) static::query()->whereKey($this->id)->toBase()->value('mines');
+            // Key by the digest of what was actually read, so a concurrent
+            // write between the two selects can never be cached under a
+            // stale key.
+            try {
+                Cache::store('file')->put('board_mines:'.$this->id.':'.md5($raw), $raw, now()->addDay());
+            } catch (\Throwable) {
+                // Caching is best-effort.
+            }
+        }
+
+        $this->attributes['mines'] = $raw;
+        $this->original['mines'] = $raw;
+    }
+
+    /**
+     * When the only change to `revealed` is new records appended to the end of
+     * the stored sparse buffer, return just those new hex characters.
+     */
+    private function revealedAppendSuffix(): ?string
+    {
+        $original = $this->original['revealed'] ?? null;
+        $current = $this->attributes['revealed'] ?? null;
+
+        if (! is_string($original) || ! is_string($current) || $original === $current) {
+            return null;
+        }
+        if (! PackedRevealedCast::isSparse($original) || ! str_starts_with($current, $original)) {
+            return null;
+        }
+
+        return substr($current, strlen($original));
+    }
+
+    /**
+     * Persist an append-only `revealed` change as a SQL concatenation, so only
+     * the new records travel to the database instead of the whole buffer
+     * (multiple MB on a large board). The caller holds the row lock, so the
+     * concatenation can't interleave with another writer.
+     */
+    protected function performUpdate(Builder $query)
+    {
+        $suffix = $this->revealedAppendSuffix();
+        if ($suffix === null) {
+            return parent::performUpdate($query);
+        }
+
+        $full = $this->attributes['revealed'];
+        $this->attributes['revealed'] = $this->original['revealed'];
+        try {
+            $saved = parent::performUpdate($query);
+        } finally {
+            $this->attributes['revealed'] = $full;
+        }
+
+        if ($saved === false) {
+            return false;
+        }
+
+        $connection = $this->getConnection();
+        $concat = $connection->getDriverName() === 'mysql' ? 'concat(revealed, ?)' : 'revealed || ?';
+        $connection->update(
+            "update {$this->getTable()} set revealed = {$concat}, updated_at = ? where id = ?",
+            [$suffix, $this->freshTimestamp(), $this->getKey()]
+        );
+
+        return true;
     }
 
     // ─── Factory ─────────────────────────────────────────────────────────────

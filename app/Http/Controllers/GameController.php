@@ -300,6 +300,7 @@ class GameController extends Controller
      */
     public function reveal(Request $request, int $x, int $y): JsonResponse
     {
+        $timings = ['start' => hrtime(true)];
         $playerId = session('player_id');
         if (! $playerId) {
             return response()->json(['ok' => false, 'reason' => 'no_session']);
@@ -319,10 +320,12 @@ class GameController extends Controller
             return response()->json(['ok' => false, 'reason' => 'no_player']);
         }
         $player->recordActivity($request);
+        $timings['player'] = hrtime(true);
 
         // ── DB transaction: board reads/writes only, no external I/O ─────────
-        $txResult = DB::transaction(function () use ($x, $y, $player, $room) {
+        $txResult = DB::transaction(function () use ($x, $y, $player, $room, &$timings) {
             $board = $this->boardLockQuery($room)->lockForUpdate()->firstOrFail();
+            $timings['lock+load'] = hrtime(true);
 
             if (in_array($board->status, ['won', 'ended'], true)) {
                 return ['result' => ['ok' => false, 'reason' => 'game_over']];
@@ -402,7 +405,9 @@ class GameController extends Controller
             if ($board->isWon()) {
                 $board->status = 'won';
             }
+            $timings['compute'] = hrtime(true);
             $board->save();
+            $timings['save'] = hrtime(true);
 
             // Return raw chunks so events can be built post-transaction with the updated score
             $chunks = array_chunk($newCells, 500);
@@ -421,6 +426,7 @@ class GameController extends Controller
             return $txData;
         });
 
+        $timings['tx'] = hrtime(true);
         $result = $txResult['result'];
         // ─────────────────────────────────────────────────────────────────────
 
@@ -509,9 +515,11 @@ class GameController extends Controller
         if (! $room && $txResult['finalStatus'] === 'won') {
             $result['flagBonus'] = $validFlagsByPlayer[$playerId] ?? 0;
         }
+        $timings['scoring'] = hrtime(true);
         $result['unlockedAchievements'] = $room ? [] : Achievement::checkForPlayer($player);
+        $timings['achievements'] = hrtime(true);
 
-        return response()->json($result);
+        return response()->json($result)->header('Server-Timing', $this->serverTiming($timings));
     }
 
     /**
@@ -1441,8 +1449,27 @@ class GameController extends Controller
     private function boardLockQuery(?string $room): Builder
     {
         return $room
-            ? GameBoard::where('slug', $room)
-            : GameBoard::where('is_current', true);
+            ? GameBoard::withDeferredMines()->where('slug', $room)
+            : GameBoard::withDeferredMines()->where('is_current', true);
+    }
+
+    /**
+     * Render consecutive `hrtime(true)` checkpoints (first key is the start)
+     * as a `Server-Timing` header, so each stage's cost is visible in the
+     * browser's network panel.
+     *
+     * @param  array<string, int>  $timings
+     */
+    private function serverTiming(array $timings): string
+    {
+        $parts = [];
+        $previous = array_shift($timings);
+        foreach ($timings as $name => $at) {
+            $parts[] = sprintf('%s;dur=%.1f', str_replace('+', '_', $name), ($at - $previous) / 1e6);
+            $previous = $at;
+        }
+
+        return implode(', ', $parts);
     }
 
     /** WebSocket channel name for a given room slug (null = public board). */
