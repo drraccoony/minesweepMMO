@@ -22,6 +22,7 @@ use App\Rules\NotProfane;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -200,33 +201,36 @@ class GameController extends Controller
      * Return full board state plus this player's info if they have an active session.
      * Creates the board if it doesn't exist yet.
      */
-    public function state(Request $request): JsonResponse
+    public function state(Request $request): Response|JsonResponse
     {
         $playerId = session('player_id');
         $player = $playerId ? Player::find($playerId) : null;
 
         $room = $request->route('room');
         if ($room) {
-            $board = GameBoard::where('slug', $room)->first();
+            $board = GameBoard::withoutCellData()->where('slug', $room)->first();
             if (! $board) {
                 return response()->json(['error' => 'Room not found'], 404);
             }
         } else {
-            $board = GameBoard::current();
+            $board = GameBoard::withoutCellData()->where('is_current', true)->first() ?? GameBoard::createFresh();
         }
 
         // The expensive part — decoding revealed/flagged and resolving player
         // attribution — only changes when the board itself is saved, so it's
-        // cached per board id and busted by GameBoard's `saved` hook. Anything
-        // that's per-viewer (player_id/player/timeout_until/is_admin) or that
-        // can change without a board save (the admin-toggled cache flags) stays
-        // outside the cache and is computed fresh on every request.
-        $boardPayload = Cache::remember("board_state:{$board->id}", now()->addMinutes(10), function () use ($board, $room) {
+        // cached per board id and busted by GameBoard's `saved` hook. It's
+        // cached as an encoded JSON string, so a hit never rebuilds the
+        // (large) cell arrays in PHP, and the board lookup above skips the
+        // cell blobs entirely. Anything per-viewer (player_id/player/
+        // timeout_until/is_admin) or that can change without a board save
+        // (the admin-toggled cache flags) is computed fresh on every request.
+        $boardJson = Cache::remember("board_state_json:{$board->id}", now()->addMinutes(10), function () use ($board, $room) {
+            $board = GameBoard::findOrFail($board->id);
             $rawFlagged = $board->flagged ?? [];
             $flaggedForClient = [];
             if (! empty($rawFlagged) && is_array($rawFlagged[0])) {
                 $players = Player::whereIn('id', array_unique(array_column($rawFlagged, 1)))
-                    ->get()->keyBy('id');
+                    ->get(['id', 'color', 'username'])->keyBy('id');
                 $flaggedForClient = array_map(function ($p) use ($players) {
                     $player = $players[$p[1]] ?? null;
 
@@ -244,7 +248,7 @@ class GameController extends Controller
                 }
             }
 
-            return [
+            return json_encode([
                 'width' => $board->width,
                 'height' => $board->height,
                 'mine_count' => $board->mine_count,
@@ -254,10 +258,10 @@ class GameController extends Controller
                 'flagged' => $flaggedForClient,
                 'mutations' => $room ? [] : ($board->mutations ?? []),
                 'room_name' => $room ? $board->name : null,
-            ];
+            ]);
         });
 
-        return response()->json($boardPayload + [
+        $viewerPayload = [
             'player_id' => $player?->id,
             'player' => $player ? (function () use ($player, $room, $board) {
                 if ($room) {
@@ -274,7 +278,15 @@ class GameController extends Controller
                 ? (bool) $board->chording_enabled
                 : (bool) Cache::get('minesweeper:chording_enabled', config('game.chording_enabled', true)),
             'private_rooms_enabled' => (bool) Cache::get('minesweeper:private_rooms_enabled', true),
-        ]);
+        ];
+
+        // Splice the per-viewer fields into the cached board JSON rather than
+        // decoding and re-encoding the whole board.
+        return response(
+            substr($boardJson, 0, -1).','.substr(json_encode($viewerPayload), 1),
+            200,
+            ['Content-Type' => 'application/json'],
+        );
     }
 
     /**

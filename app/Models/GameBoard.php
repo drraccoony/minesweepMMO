@@ -24,7 +24,20 @@ class GameBoard extends Model
      */
     protected static function booted(): void
     {
-        static::saved(fn (self $board) => Cache::forget("board_state:{$board->id}"));
+        static::saved(fn (self $board) => Cache::forget("board_state_json:{$board->id}"));
+    }
+
+    /**
+     * Select only the small metadata columns, leaving out the `mines`,
+     * `revealed` and `flagged` blobs (each can be hundreds of KB, and several
+     * times that once decoded into PHP arrays). Use for listings and lookups
+     * that never touch cell data.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<self>  $query
+     */
+    public function scopeWithoutCellData($query): void
+    {
+        $query->select(['id', 'width', 'height', 'mine_count', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'created_at', 'updated_at']);
     }
 
     // ─── Factory ─────────────────────────────────────────────────────────────

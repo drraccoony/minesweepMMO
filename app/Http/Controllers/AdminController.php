@@ -389,7 +389,8 @@ class AdminController extends Controller
             return redirect()->route('admin');
         }
 
-        $games = GameBoard::whereNull('slug')
+        $games = GameBoard::withoutCellData()
+            ->whereNull('slug')
             ->where('is_current', false)
             ->orderByDesc('created_at')
             ->get()
@@ -436,7 +437,8 @@ class AdminController extends Controller
             return redirect()->route('admin');
         }
 
-        $rooms = GameBoard::whereNotNull('slug')
+        $rooms = GameBoard::withoutCellData()
+            ->whereNotNull('slug')
             ->orderByDesc('created_at')
             ->get()
             ->map(function (GameBoard $board) {
