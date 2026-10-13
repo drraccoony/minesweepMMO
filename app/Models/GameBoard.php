@@ -40,6 +40,34 @@ class GameBoard extends Model
         $query->select(['id', 'width', 'height', 'mine_count', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'created_at', 'updated_at']);
     }
 
+    /**
+     * Memo of the last decoded `idx => count` map, keyed by the raw stored
+     * value it was decoded from.
+     *
+     * @var array{0: ?string, 1: array<int, int>}|null
+     */
+    private ?array $revealedMapMemo = null;
+
+    /**
+     * `idx => adjacent-mine count` for every revealed cell, decoded straight
+     * from the stored buffer (see PackedRevealedCast::countMap) and memoized
+     * until the stored value changes.
+     *
+     * @return array<int, int>
+     */
+    public function revealedCountMap(): array
+    {
+        $raw = $this->attributes['revealed'] ?? null;
+        if ($this->revealedMapMemo !== null && $this->revealedMapMemo[0] === $raw) {
+            return $this->revealedMapMemo[1];
+        }
+
+        $map = PackedRevealedCast::countMap($raw, (int) $this->width, (int) $this->height);
+        $this->revealedMapMemo = [$raw, $map];
+
+        return $map;
+    }
+
     // ─── Factory ─────────────────────────────────────────────────────────────
 
     public static function createFresh(int $width = 200, int $height = 100, int $mineCount = 3600, array $mutations = []): self
@@ -132,7 +160,7 @@ class GameBoard extends Model
 
         $newPairs = $this->floodRevealInto($revMap, $flagSet, $mineSet, $x, $y);
 
-        $this->appendRevealed($newPairs, $playerId);
+        $this->appendRevealed($newPairs, $playerId, $revMap);
 
         return $newPairs;
     }
@@ -155,7 +183,7 @@ class GameBoard extends Model
         }
 
         if (! empty($allNewPairs)) {
-            $this->appendRevealed($allNewPairs, $playerId);
+            $this->appendRevealed($allNewPairs, $playerId, $revMap);
         }
 
         return $allNewPairs;
@@ -169,12 +197,7 @@ class GameBoard extends Model
      */
     private function freshLookupMaps(): array
     {
-        $revMap = [];   // idx => count
-        foreach ($this->revealed ?? [] as $entry) {
-            $revMap[$entry[0]] = $entry[1];
-        }
-
-        return [$revMap, $this->flaggedIdxSet(), array_flip($this->mines ?? [])];
+        return [$this->revealedCountMap(), $this->flaggedIdxSet(), array_flip($this->mines ?? [])];
     }
 
     /**
@@ -228,25 +251,40 @@ class GameBoard extends Model
     }
 
     /**
-     * Append newly revealed cells to the stored list, attributed to the
-     * revealer, instead of rebuilding the whole list from the lookup maps.
+     * Append newly revealed cells to the stored buffer, attributed to the
+     * revealer. The sparse format is append-friendly, so this concatenates the
+     * new records onto the raw stored value instead of decoding, merging and
+     * re-packing every revealed cell. A board still in the legacy fixed format
+     * is converted by a full rewrite the first time it's written.
      *
      * @param  array<int, array{0: int, 1: int}>  $newPairs
+     * @param  array<int, int>  $revMap  idx => count including $newPairs, to re-memoize
      */
-    private function appendRevealed(array $newPairs, int $playerId): void
+    private function appendRevealed(array $newPairs, int $playerId, array $revMap): void
     {
-        $revealed = $this->revealed ?? [];
-        foreach ($newPairs as [$idx, $count]) {
-            $revealed[] = [$idx, $count, $playerId];
+        $raw = $this->attributes['revealed'] ?? null;
+
+        if (! empty($raw) && ! PackedRevealedCast::isSparse($raw)) {
+            $revealed = $this->revealed ?? [];
+            foreach ($newPairs as [$idx, $count]) {
+                $revealed[] = [$idx, $count, $playerId];
+            }
+            $this->revealed = $revealed;
+
+            return;
         }
 
-        $this->revealed = $revealed;
+        $raw = empty($raw) ? bin2hex(chr(PackedRevealedCast::SPARSE_MARKER)) : $raw;
+        $records = PackedRevealedCast::packRecords(array_map(fn ($pair) => [$pair[0], $pair[1], $playerId], $newPairs));
+
+        $this->attributes['revealed'] = $raw.$records;
+        $this->revealedMapMemo = [$this->attributes['revealed'], $revMap];
     }
 
     public function isWon(): bool
     {
         $mines = $this->mines ?? [];
-        if (count($this->revealed ?? []) < ($this->width * $this->height - count($mines))) {
+        if (count($this->revealedCountMap()) < ($this->width * $this->height - count($mines))) {
             return false;
         }
         // No-flagging mutation: win as soon as all non-mine cells are revealed

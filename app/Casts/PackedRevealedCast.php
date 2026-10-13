@@ -148,6 +148,66 @@ class PackedRevealedCast implements CastsAttributes
     }
 
     /**
+     * Decode straight to an `idx => adjacent-mine count` map, skipping the
+     * per-cell `[idx, count, player_id]` arrays — all the reveal hot path
+     * needs for already-revealed checks and flood-fill, and far cheaper in
+     * time and memory on a large board.
+     *
+     * @return array<int, int>
+     */
+    public static function countMap(?string $hex, int $width, int $height): array
+    {
+        if (empty($hex)) {
+            return [];
+        }
+
+        $buffer = hex2bin($hex);
+        if ($buffer === false || $buffer === '') {
+            return [];
+        }
+
+        $map = [];
+        if (ord($buffer[0]) !== self::SPARSE_MARKER) {
+            foreach (self::unpackLegacyFixed($buffer, $width, $height) as [$idx, $count]) {
+                $map[$idx] = $count;
+            }
+
+            return $map;
+        }
+
+        $len = strlen($buffer);
+        for ($offset = 1; $offset + self::SPARSE_RECORD_SIZE <= $len; $offset += self::SPARSE_RECORD_SIZE) {
+            $record = unpack('Vidx/Ccount', $buffer, $offset);
+            $map[$record['idx']] = $record['count'];
+        }
+
+        return $map;
+    }
+
+    /**
+     * Whether the hex buffer is in the current sparse (append-friendly) format.
+     */
+    public static function isSparse(?string $hex): bool
+    {
+        return $hex !== null && str_starts_with($hex, bin2hex(chr(self::SPARSE_MARKER)));
+    }
+
+    /**
+     * Encode records for appending to an existing sparse buffer (no marker header).
+     *
+     * @param  array<int, array{0: int, 1: int, 2?: int}>  $pairs
+     */
+    public static function packRecords(array $pairs): string
+    {
+        $buffer = '';
+        foreach ($pairs as $entry) {
+            $buffer .= pack('VCV', (int) $entry[0], min((int) $entry[1], 8), (int) ($entry[2] ?? 0));
+        }
+
+        return bin2hex($buffer);
+    }
+
+    /**
      * @return array<int, array{0: int, 1: int, 2: int}>
      */
     private static function unpackSparse(string $buffer): array

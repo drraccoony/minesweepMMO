@@ -336,10 +336,7 @@ class GameController extends Controller
                 $board->status = 'playing';
             }
 
-            $revMap = [];
-            foreach ($board->revealed ?? [] as [$i, $c]) {
-                $revMap[$i] = $c;
-            }
+            $revMap = $board->revealedCountMap();
             $flagSet = $board->flaggedIdxSet();
             $mineSet = array_flip($board->mines ?? []);
             $idx = $y * $board->width + $x;
@@ -570,8 +567,7 @@ class GameController extends Controller
 
             $idx = $y * $board->width + $x;
 
-            $revIdxs = array_flip(array_column($board->revealed ?? [], 0));
-            if (isset($revIdxs[$idx])) {
+            if (array_key_exists($idx, $board->revealedCountMap())) {
                 return ['result' => ['ok' => false, 'reason' => 'already_revealed'], 'event' => null];
             }
 
@@ -742,11 +738,7 @@ class GameController extends Controller
 
             $idx = $y * $board->width + $x;
 
-            // Build revealed map
-            $revMap = [];
-            foreach ($board->revealed ?? [] as [$i, $c]) {
-                $revMap[$i] = $c;
-            }
+            $revMap = $board->revealedCountMap();
 
             // Target must be a revealed, numbered (non-zero) cell
             if (! isset($revMap[$idx]) || $revMap[$idx] === 0) {
