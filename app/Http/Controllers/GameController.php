@@ -454,8 +454,8 @@ class GameController extends Controller
                 $player->refresh();
                 $mineHitScore = $player->score;
             }
-            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel));
-            broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel));
+            dispatch(fn () => broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel)))->afterResponse();
+            dispatch(fn () => broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel)))->afterResponse();
 
             return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus, 'unlockedAchievements' => $room ? [] : Achievement::checkForPlayer($player)]);
         }
@@ -504,7 +504,7 @@ class GameController extends Controller
 
         foreach ($chunks as $i => $chunk) {
             $isLast = ($i === count($chunks) - 1);
-            broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null, $channel));
+            dispatch(fn () => broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null, $channel)))->afterResponse();
         }
 
         $result['newScore'] = $newScore;
@@ -672,7 +672,7 @@ class GameController extends Controller
         }
 
         if ($result['ok'] && $event) {
-            broadcast($event);
+            dispatch(fn () => broadcast($event))->afterResponse();
         }
 
         // Schedule auto-removal of bad flags after 10 minutes (only for non-winning flags)
@@ -878,8 +878,8 @@ class GameController extends Controller
                 $player->refresh();
                 $mineHitScore = $player->score;
             }
-            broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel));
-            broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel));
+            dispatch(fn () => broadcast(new CellFlagged($result['idx'], true, $playerId, $player->color, $player->username, true, $triggeredAt, $finalStatus, $channel)))->afterResponse();
+            dispatch(fn () => broadcast(new PlayerTimeout($playerId, $result['idx'], $until, $player->username, $player->color, $channel)))->afterResponse();
 
             return response()->json(['ok' => false, 'reason' => 'mine', 'until' => $until, 'mineIdx' => $result['idx'], 'triggeredAt' => $triggeredAt, 'newScore' => $mineHitScore, 'status' => $finalStatus, 'unlockedAchievements' => $room ? [] : Achievement::checkForPlayer($player)]);
         }
@@ -926,7 +926,7 @@ class GameController extends Controller
 
         foreach ($chunks as $i => $chunk) {
             $isLast = ($i === count($chunks) - 1);
-            broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null, $channel));
+            dispatch(fn () => broadcast(new CellsRevealed($chunk, $isLast ? $txResult['finalStatus'] : 'playing', $player->id, $player->color, $player->username, $x, $y, $isLast ? $newScore : null, $channel)))->afterResponse();
         }
 
         $result['newScore'] = $newScore;
@@ -969,7 +969,7 @@ class GameController extends Controller
         $player->save();
 
         if ($player->cursor_x !== null && $player->cursor_y !== null) {
-            broadcast(new CursorMoved(
+            $cursorEvent = new CursorMoved(
                 $player->id,
                 $player->username,
                 $player->color,
@@ -977,7 +977,8 @@ class GameController extends Controller
                 $player->cursor_y,
                 $player->is_developer,
                 $this->boardChannel($room),
-            ));
+            );
+            dispatch(fn () => broadcast($cursorEvent))->afterResponse();
         }
 
         $ttl = config('game.cursor_ttl', 60);

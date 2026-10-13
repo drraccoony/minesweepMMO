@@ -128,11 +128,11 @@ class GameBoard extends Model
      */
     public function floodReveal(int $x, int $y, int $playerId = 0): array
     {
-        [$revMap, $playerMap, $flagSet, $mineSet] = $this->freshLookupMaps();
+        [$revMap, $flagSet, $mineSet] = $this->freshLookupMaps();
 
-        $newPairs = $this->floodRevealInto($revMap, $playerMap, $flagSet, $mineSet, $x, $y, $playerId);
+        $newPairs = $this->floodRevealInto($revMap, $flagSet, $mineSet, $x, $y);
 
-        $this->revealed = $this->pairsFromMaps($revMap, $playerMap);
+        $this->appendRevealed($newPairs, $playerId);
 
         return $newPairs;
     }
@@ -147,15 +147,15 @@ class GameBoard extends Model
      */
     public function floodRevealBatch(array $cells, int $playerId = 0): array
     {
-        [$revMap, $playerMap, $flagSet, $mineSet] = $this->freshLookupMaps();
+        [$revMap, $flagSet, $mineSet] = $this->freshLookupMaps();
 
         $allNewPairs = [];
         foreach ($cells as [$x, $y]) {
-            array_push($allNewPairs, ...$this->floodRevealInto($revMap, $playerMap, $flagSet, $mineSet, $x, $y, $playerId));
+            array_push($allNewPairs, ...$this->floodRevealInto($revMap, $flagSet, $mineSet, $x, $y));
         }
 
         if (! empty($allNewPairs)) {
-            $this->revealed = $this->pairsFromMaps($revMap, $playerMap);
+            $this->appendRevealed($allNewPairs, $playerId);
         }
 
         return $allNewPairs;
@@ -165,18 +165,16 @@ class GameBoard extends Model
      * Build the idx-keyed lookup maps once, for a caller that will run one or
      * more flood-reveals against the board's current state.
      *
-     * @return array{0: array<int, int>, 1: array<int, int>, 2: array<int, bool>, 3: array<int, bool>}
+     * @return array{0: array<int, int>, 1: array<int, bool>, 2: array<int, bool>}
      */
     private function freshLookupMaps(): array
     {
         $revMap = [];   // idx => count
-        $playerMap = [];   // idx => player_id (preserved for pre-existing cells)
         foreach ($this->revealed ?? [] as $entry) {
             $revMap[$entry[0]] = $entry[1];
-            $playerMap[$entry[0]] = $entry[2] ?? 0;
         }
 
-        return [$revMap, $playerMap, $this->flaggedIdxSet(), array_flip($this->mines ?? [])];
+        return [$revMap, $this->flaggedIdxSet(), array_flip($this->mines ?? [])];
     }
 
     /**
@@ -185,12 +183,11 @@ class GameBoard extends Model
      * rebuilding the maps or re-persisting `revealed` on every call.
      *
      * @param  array<int, int>  $revMap  idx => count, mutated in place
-     * @param  array<int, int>  $playerMap  idx => player_id, mutated in place
      * @param  array<int, bool>  $flagSet
      * @param  array<int, bool>  $mineSet
      * @return array<int, array{0: int, 1: int}> newly revealed [idx, count] pairs
      */
-    private function floodRevealInto(array &$revMap, array &$playerMap, array $flagSet, array $mineSet, int $x, int $y, int $playerId): array
+    private function floodRevealInto(array &$revMap, array $flagSet, array $mineSet, int $x, int $y): array
     {
         $startIdx = $y * $this->width + $x;
 
@@ -214,7 +211,6 @@ class GameBoard extends Model
 
             $count = $this->adjacentMineCount($cx, $cy, $mineSet);
             $revMap[$idx] = $count;
-            $playerMap[$idx] = $playerId;
             $newPairs[] = [$idx, $count];
 
             if ($count === 0) {
@@ -232,18 +228,19 @@ class GameBoard extends Model
     }
 
     /**
-     * @param  array<int, int>  $revMap
-     * @param  array<int, int>  $playerMap
-     * @return array<int, array{0: int, 1: int, 2: int}>
+     * Append newly revealed cells to the stored list, attributed to the
+     * revealer, instead of rebuilding the whole list from the lookup maps.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $newPairs
      */
-    private function pairsFromMaps(array $revMap, array $playerMap): array
+    private function appendRevealed(array $newPairs, int $playerId): void
     {
-        $pairs = [];
-        foreach ($revMap as $idx => $count) {
-            $pairs[] = [$idx, $count, $playerMap[$idx] ?? 0];
+        $revealed = $this->revealed ?? [];
+        foreach ($newPairs as [$idx, $count]) {
+            $revealed[] = [$idx, $count, $playerId];
         }
 
-        return $pairs;
+        $this->revealed = $revealed;
     }
 
     public function isWon(): bool
