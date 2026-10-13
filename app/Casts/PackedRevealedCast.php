@@ -79,6 +79,11 @@ class PackedRevealedCast implements CastsAttributes
      */
     public function get($model, string $key, $value, array $attributes): array
     {
+        // Table-backed boards keep their cells in `board_cells`, not in this column.
+        if (! empty($attributes['cells_table'])) {
+            return $model->revealedCellTriplets();
+        }
+
         self::$cache ??= new \WeakMap;
 
         $cached = self::$cache[$model] ?? null;
@@ -98,6 +103,14 @@ class PackedRevealedCast implements CastsAttributes
      */
     public function set($model, string $key, $value, array $attributes): string
     {
+        if (! empty($attributes['cells_table'])) {
+            if (! empty($value)) {
+                throw new \LogicException('Revealed cells of a table-backed board are stored in board_cells; reveal through GameBoard::floodReveal().');
+            }
+
+            return self::pack([], 0, 0);
+        }
+
         return self::pack($value ?? [], (int) ($attributes['width'] ?? $model->width), (int) ($attributes['height'] ?? $model->height));
     }
 

@@ -6,10 +6,11 @@ use App\Casts\PackedRevealedCast;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'revealed_count'];
 
     protected $casts = [
         'mines' => 'array',   // [idx, ...]
@@ -17,6 +18,8 @@ class GameBoard extends Model
         'flagged' => 'array',   // [[idx, player_id], ...]
         'mutations' => 'array',   // ['hardcore', 'high_stakes', ...]
         'chording_enabled' => 'boolean',
+        'cells_table' => 'boolean',
+        'revealed_count' => 'integer',
     ];
 
     /**
@@ -26,6 +29,7 @@ class GameBoard extends Model
     protected static function booted(): void
     {
         static::saved(fn (self $board) => Cache::forget("board_state_json:{$board->id}"));
+        static::deleted(fn (self $board) => DB::table('board_cells')->where('board_id', $board->id)->delete());
     }
 
     /**
@@ -38,7 +42,7 @@ class GameBoard extends Model
      */
     public function scopeWithoutCellData($query): void
     {
-        $query->select(['id', 'width', 'height', 'mine_count', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'created_at', 'updated_at']);
+        $query->select(['id', 'width', 'height', 'mine_count', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'revealed_count', 'created_at', 'updated_at']);
     }
 
     /**
@@ -58,6 +62,10 @@ class GameBoard extends Model
      */
     public function revealedCountMap(): array
     {
+        if ($this->usesCellsTable()) {
+            return $this->revealedCountsFromTable();
+        }
+
         $raw = $this->attributes['revealed'] ?? null;
         if ($this->revealedMapMemo !== null && $this->revealedMapMemo[0] === $raw) {
             return $this->revealedMapMemo[1];
@@ -84,7 +92,7 @@ class GameBoard extends Model
             return;
         }
 
-        $query->select(['id', 'width', 'height', 'mine_count', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'created_at', 'updated_at'])
+        $query->select(['id', 'width', 'height', 'mine_count', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'revealed_count', 'created_at', 'updated_at'])
             ->selectRaw('md5(mines::text) as mines_digest');
     }
 
@@ -179,11 +187,216 @@ class GameBoard extends Model
         return true;
     }
 
+    // ─── Table-backed revealed cells ─────────────────────────────────────────
+
+    /**
+     * Memo of every revealed cell as `[idx, count, player_id]`, for table-backed
+     * boards. Dropped whenever a flood-reveal writes new rows.
+     *
+     * @var array<int, array{0: int, 1: int, 2: int}>|null
+     */
+    private ?array $cellsMemo = null;
+
+    /**
+     * Whether this board keeps its revealed cells in `board_cells` rather than
+     * in the packed `revealed` column.
+     */
+    public function usesCellsTable(): bool
+    {
+        return (bool) ($this->attributes['cells_table'] ?? false);
+    }
+
+    /**
+     * Every revealed cell of a table-backed board. Loads the whole board, so
+     * keep it off the hot path (state endpoint, previews, admin, bots).
+     *
+     * @return array<int, array{0: int, 1: int, 2: int}>
+     */
+    public function revealedCellTriplets(): array
+    {
+        if (! $this->exists) {
+            return [];
+        }
+
+        if ($this->cellsMemo === null) {
+            $cells = [];
+            foreach (DB::table('board_cells')->where('board_id', $this->id)->cursor() as $row) {
+                $cells[] = [(int) $row->idx, (int) $row->count, (int) $row->player_id];
+            }
+            $this->cellsMemo = $cells;
+        }
+
+        return $this->cellsMemo;
+    }
+
+    /**
+     * @return array<int, int> idx => count, for every revealed cell
+     */
+    private function revealedCountsFromTable(): array
+    {
+        $map = [];
+        foreach ($this->revealedCellTriplets() as [$idx, $count]) {
+            $map[$idx] = $count;
+        }
+
+        return $map;
+    }
+
+    public function isRevealed(int $idx): bool
+    {
+        if (! $this->usesCellsTable()) {
+            return array_key_exists($idx, $this->revealedCountMap());
+        }
+
+        return DB::table('board_cells')->where('board_id', $this->id)->where('idx', $idx)->exists();
+    }
+
+    /**
+     * Counts for just the given cells that are revealed.
+     *
+     * @param  array<int, int>  $idxs
+     * @return array<int, int> idx => count, revealed cells only
+     */
+    public function revealedCountsAt(array $idxs): array
+    {
+        if (! $this->usesCellsTable()) {
+            return array_intersect_key($this->revealedCountMap(), array_flip($idxs));
+        }
+
+        $counts = [];
+        foreach (DB::table('board_cells')->where('board_id', $this->id)->whereIn('idx', $idxs)->get(['idx', 'count']) as $row) {
+            $counts[(int) $row->idx] = (int) $row->count;
+        }
+
+        return $counts;
+    }
+
+    public function revealedTotal(): int
+    {
+        return $this->usesCellsTable()
+            ? (int) $this->revealed_count
+            : count($this->revealedCountMap());
+    }
+
+    /**
+     * Battle Royale rule: a player who already owns revealed cells may only
+     * act on cells adjacent to their own territory.
+     */
+    public function isOutsideTerritory(int $playerId, int $x, int $y): bool
+    {
+        $neighbourIdxs = array_map(fn ($n) => $n[1] * $this->width + $n[0], $this->neighbours($x, $y));
+
+        if ($this->usesCellsTable()) {
+            $owned = DB::table('board_cells')->where('board_id', $this->id)->where('player_id', $playerId);
+
+            return (clone $owned)->exists() && ! $owned->whereIn('idx', $neighbourIdxs)->exists();
+        }
+
+        $playerCells = [];
+        foreach ($this->revealed ?? [] as $entry) {
+            if (($entry[2] ?? 0) === $playerId) {
+                $playerCells[$entry[0]] = true;
+            }
+        }
+        if (empty($playerCells)) {
+            return false;
+        }
+
+        foreach ($neighbourIdxs as $nIdx) {
+            if (isset($playerCells[$nIdx])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * BFS flood-reveal from one or more seed cells against the `board_cells`
+     * table. Each wave of the search checks the table once for which of its
+     * cells are already revealed, and the new cells are inserted in batches —
+     * the cost follows the cells touched, not the size of the board.
+     *
+     * @param  array<int, array{0: int, 1: int}>  $seeds  [x, y] pairs
+     * @return array<int, array{0: int, 1: int}> newly revealed [idx, count] pairs
+     */
+    private function floodRevealViaTable(array $seeds, int $playerId): array
+    {
+        $flagSet = $this->flaggedIdxSet();
+        $mineSet = array_flip($this->mines ?? []);
+        $known = [];     // idx => true: revealed before, or during, this flood
+        $looked = [];    // idx => true: already checked against the table
+        $queued = [];
+        $newPairs = [];
+
+        $wave = [];
+        foreach ($seeds as [$sx, $sy]) {
+            $sIdx = $sy * $this->width + $sx;
+            if (! isset($queued[$sIdx])) {
+                $queued[$sIdx] = true;
+                $wave[] = [$sx, $sy];
+            }
+        }
+
+        while ($wave) {
+            $unchecked = [];
+            foreach ($wave as [$cx, $cy]) {
+                $idx = $cy * $this->width + $cx;
+                if (! isset($looked[$idx])) {
+                    $looked[$idx] = true;
+                    $unchecked[] = $idx;
+                }
+            }
+            foreach (array_chunk($unchecked, 5000) as $chunk) {
+                foreach (DB::table('board_cells')->where('board_id', $this->id)->whereIn('idx', $chunk)->pluck('idx') as $revealedIdx) {
+                    $known[(int) $revealedIdx] = true;
+                }
+            }
+
+            $next = [];
+            foreach ($wave as [$cx, $cy]) {
+                $idx = $cy * $this->width + $cx;
+                if (isset($known[$idx]) || isset($flagSet[$idx])) {
+                    continue;
+                }
+
+                $count = $this->adjacentMineCount($cx, $cy, $mineSet);
+                $known[$idx] = true;
+                $newPairs[] = [$idx, $count];
+
+                if ($count === 0) {
+                    foreach ($this->neighbours($cx, $cy) as [$nx, $ny]) {
+                        $nIdx = $ny * $this->width + $nx;
+                        if (! isset($known[$nIdx]) && ! isset($queued[$nIdx])) {
+                            $queued[$nIdx] = true;
+                            $next[] = [$nx, $ny];
+                        }
+                    }
+                }
+            }
+            $wave = $next;
+        }
+
+        if ($newPairs) {
+            foreach (array_chunk($newPairs, 5000) as $chunk) {
+                DB::table('board_cells')->insert(array_map(
+                    fn ($pair) => ['board_id' => $this->id, 'idx' => $pair[0], 'count' => $pair[1], 'player_id' => $playerId],
+                    $chunk
+                ));
+            }
+            $this->revealed_count = (int) $this->revealed_count + count($newPairs);
+            $this->cellsMemo = null;
+        }
+
+        return $newPairs;
+    }
+
     // ─── Factory ─────────────────────────────────────────────────────────────
 
     public static function createFresh(int $width = 200, int $height = 100, int $mineCount = 3600, array $mutations = []): self
     {
         return static::create([
+            'cells_table' => true,
             'width' => $width,
             'height' => $height,
             'mine_count' => $mineCount,
@@ -267,6 +480,10 @@ class GameBoard extends Model
      */
     public function floodReveal(int $x, int $y, int $playerId = 0): array
     {
+        if ($this->usesCellsTable()) {
+            return $this->floodRevealViaTable([[$x, $y]], $playerId);
+        }
+
         [$revMap, $flagSet, $mineSet] = $this->freshLookupMaps();
 
         $newPairs = $this->floodRevealInto($revMap, $flagSet, $mineSet, $x, $y);
@@ -286,6 +503,10 @@ class GameBoard extends Model
      */
     public function floodRevealBatch(array $cells, int $playerId = 0): array
     {
+        if ($this->usesCellsTable()) {
+            return $this->floodRevealViaTable($cells, $playerId);
+        }
+
         [$revMap, $flagSet, $mineSet] = $this->freshLookupMaps();
 
         $allNewPairs = [];
@@ -395,7 +616,7 @@ class GameBoard extends Model
     public function isWon(): bool
     {
         $mines = $this->mines ?? [];
-        if (count($this->revealedCountMap()) < ($this->width * $this->height - count($mines))) {
+        if ($this->revealedTotal() < ($this->width * $this->height - count($mines))) {
             return false;
         }
         // No-flagging mutation: win as soon as all non-mine cells are revealed

@@ -339,42 +339,18 @@ class GameController extends Controller
                 $board->status = 'playing';
             }
 
-            $revMap = $board->revealedCountMap();
             $flagSet = $board->flaggedIdxSet();
             $mineSet = array_flip($board->mines ?? []);
             $idx = $y * $board->width + $x;
 
-            if (array_key_exists($idx, $revMap) || array_key_exists($idx, $flagSet)) {
+            if (array_key_exists($idx, $flagSet) || $board->isRevealed($idx)) {
                 return ['result' => ['ok' => false, 'reason' => 'already_done']];
             }
 
             // Battle Royale: after first reveal, every reveal must be adjacent to own territory.
             if (! $room && $board->hasMutation('battle_royale')) {
-                $playerCells = [];
-                foreach ($board->revealed ?? [] as $entry) {
-                    if (($entry[2] ?? 0) === $player->id) {
-                        $playerCells[$entry[0]] = true;
-                    }
-                }
-                if (! empty($playerCells)) {
-                    $adjacent = false;
-                    for ($dy = -1; $dy <= 1 && ! $adjacent; $dy++) {
-                        for ($dx = -1; $dx <= 1 && ! $adjacent; $dx++) {
-                            if ($dx === 0 && $dy === 0) {
-                                continue;
-                            }
-                            $nx = $x + $dx;
-                            $ny = $y + $dy;
-                            if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
-                                if (isset($playerCells[$ny * $board->width + $nx])) {
-                                    $adjacent = true;
-                                }
-                            }
-                        }
-                    }
-                    if (! $adjacent) {
-                        return ['result' => ['ok' => false, 'reason' => 'out_of_territory']];
-                    }
+                if ($board->isOutsideTerritory($player->id, $x, $y)) {
+                    return ['result' => ['ok' => false, 'reason' => 'out_of_territory']];
                 }
             }
 
@@ -575,37 +551,14 @@ class GameController extends Controller
 
             $idx = $y * $board->width + $x;
 
-            if (array_key_exists($idx, $board->revealedCountMap())) {
+            if ($board->isRevealed($idx)) {
                 return ['result' => ['ok' => false, 'reason' => 'already_revealed'], 'event' => null];
             }
 
             // Battle Royale: can only flag cells adjacent to own territory
             if (! $room && $board->hasMutation('battle_royale')) {
-                $playerCells = [];
-                foreach ($board->revealed ?? [] as $entry) {
-                    if (($entry[2] ?? 0) === $playerId) {
-                        $playerCells[$entry[0]] = true;
-                    }
-                }
-                if (! empty($playerCells)) {
-                    $adjacent = false;
-                    for ($dy = -1; $dy <= 1 && ! $adjacent; $dy++) {
-                        for ($dx = -1; $dx <= 1 && ! $adjacent; $dx++) {
-                            if ($dx === 0 && $dy === 0) {
-                                continue;
-                            }
-                            $nx = $x + $dx;
-                            $ny = $y + $dy;
-                            if ($nx >= 0 && $nx < $board->width && $ny >= 0 && $ny < $board->height) {
-                                if (isset($playerCells[$ny * $board->width + $nx])) {
-                                    $adjacent = true;
-                                }
-                            }
-                        }
-                    }
-                    if (! $adjacent) {
-                        return ['result' => ['ok' => false, 'reason' => 'out_of_territory'], 'event' => null];
-                    }
+                if ($board->isOutsideTerritory($playerId, $x, $y)) {
+                    return ['result' => ['ok' => false, 'reason' => 'out_of_territory'], 'event' => null];
                 }
             }
 
@@ -746,14 +699,12 @@ class GameController extends Controller
 
             $idx = $y * $board->width + $x;
 
-            $revMap = $board->revealedCountMap();
-
             // Target must be a revealed, numbered (non-zero) cell
-            if (! isset($revMap[$idx]) || $revMap[$idx] === 0) {
+            $cellCount = $board->revealedCountsAt([$idx])[$idx] ?? 0;
+            if ($cellCount === 0) {
                 return ['result' => ['ok' => false, 'reason' => 'not_a_number']];
             }
 
-            $cellCount = $revMap[$idx];
             $flagSet = $board->flaggedIdxSet();
             $mineSet = array_flip($board->mines ?? []);
 
@@ -789,9 +740,10 @@ class GameController extends Controller
             // instead of once per neighbour.
             $safeCellsToReveal = [];
             $mineHitIdx = null;
+            $revealedNeighbours = $board->revealedCountsAt(array_map(fn ($n) => $n[1] * $board->width + $n[0], $neighbours));
             foreach ($neighbours as [$nx, $ny]) {
                 $nIdx = $ny * $board->width + $nx;
-                if (isset($flagSet[$nIdx]) || isset($revMap[$nIdx])) {
+                if (isset($flagSet[$nIdx]) || isset($revealedNeighbours[$nIdx])) {
                     continue;
                 }
 
@@ -1153,7 +1105,7 @@ class GameController extends Controller
         /** @var GameBoard $board */
         $board = null;
         DB::transaction(function () use (&$board) {
-            GameBoard::where('is_current', true)->delete();
+            GameBoard::withoutCellData()->where('is_current', true)->get()->each->delete();
             $board = GameBoard::createFresh();
             Player::query()->update(['score' => 0, 'cells_cleared' => 0, 'win_flag_bonus' => null]);
         });
