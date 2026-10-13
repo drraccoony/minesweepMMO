@@ -24,6 +24,9 @@ export function setupEcho() {
         .listen('.cells.revealed', (e) => {
             if (!Array.isArray(e.cells)) return;
             const rgb = e.color ? hexToRgb(e.color) : null;
+            // Cells we already revealed locally (our own HTTP response lands before the
+            // echoed broadcast) must not re-animate, or they flash back to unrevealed.
+            const freshCells = e.cells.filter(([idx]) => !state.revealed.has(idx));
             for (const [idx, count] of e.cells) {
                 state.revealed.set(idx, count);
                 state.flagged.delete(idx);
@@ -36,7 +39,7 @@ export function setupEcho() {
             }
             if (e.color && e.username) usernameToColor.set(e.username, e.color);
             if (heatmapEnabled) scheduleHeatmapLabels();
-            scheduleRevealAnims(e.cells, e.ox, e.oy);
+            scheduleRevealAnims(freshCells, e.ox, e.oy);
             const wasWon = state.status === 'won';
             state.status = e.status ?? state.status;
             if (e.playerId && e.playerId !== state.myPlayerId) {
