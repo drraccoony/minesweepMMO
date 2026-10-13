@@ -34,37 +34,26 @@ class AutoUnflagCell implements ShouldQueue
         $outcome = null; // 'correct' | 'incorrect' | null (no-op: board over, or flag already gone)
 
         DB::transaction(function () use (&$removed, &$outcome) {
-            $board = GameBoard::where('id', $this->boardId)->lockForUpdate()->first();
+            $board = GameBoard::withDeferredMines()->where('id', $this->boardId)->lockForUpdate()->first();
             if (! $board || $board->status !== 'playing') {
                 return;
             }
 
             // Do nothing if this cell turned out to be a mine — correct flag
-            $mineSet = array_flip($board->mines ?? []);
+            $mineSet = $board->mineSet();
             if (isset($mineSet[$this->idx])) {
                 $outcome = 'correct';
 
                 return;
             }
 
-            $flagged = array_values(array_filter($board->flagged ?? [], 'is_array'));
-            $foundKey = null;
-            foreach ($flagged as $k => $entry) {
-                // Match on idx + playerId + exact timestamp so re-placed flags are not prematurely removed
-                if ($entry[0] === $this->idx
-                    && $entry[1] === $this->playerId
-                    && ($entry[2] ?? 0) === $this->placedAt) {
-                    $foundKey = $k;
-                    break;
-                }
-            }
-
-            if ($foundKey === null) {
+            $entry = $board->flagEntry($this->idx);
+            // Match on idx + playerId + exact timestamp so re-placed flags are not prematurely removed
+            if ($entry === null || $entry[1] !== $this->playerId || $entry[2] !== $this->placedAt) {
                 return; // Already removed by the player themselves
             }
 
-            array_splice($flagged, $foundKey, 1);
-            $board->flagged = $flagged;
+            $board->removeFlag($this->idx);
             $board->save();
             $removed = true;
             $outcome = 'incorrect';

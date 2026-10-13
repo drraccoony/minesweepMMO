@@ -22,7 +22,7 @@ class BackfillFlagAccuracy extends Command
 
         $boards = GameBoard::whereIn('status', ['playing', 'new'])
             ->whereNotNull('flagged')
-            ->get(['id', 'mines', 'flagged']);
+            ->get(['id', 'mines', 'flagged', 'flags_table']);
 
         $creditByPlayer = [];
 

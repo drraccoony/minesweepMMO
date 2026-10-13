@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 class GameBoard extends Model
 {
-    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'revealed_count'];
+    protected $fillable = ['width', 'height', 'mine_count', 'mines', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'flags_table', 'revealed_count'];
 
     protected $casts = [
         'mines' => 'array',   // [idx, ...]
@@ -19,6 +19,7 @@ class GameBoard extends Model
         'mutations' => 'array',   // ['hardcore', 'high_stakes', ...]
         'chording_enabled' => 'boolean',
         'cells_table' => 'boolean',
+        'flags_table' => 'boolean',
         'revealed_count' => 'integer',
     ];
 
@@ -29,7 +30,10 @@ class GameBoard extends Model
     protected static function booted(): void
     {
         static::saved(fn (self $board) => Cache::forget("board_state_json:{$board->id}"));
-        static::deleted(fn (self $board) => DB::table('board_cells')->where('board_id', $board->id)->delete());
+        static::deleted(function (self $board) {
+            DB::table('board_cells')->where('board_id', $board->id)->delete();
+            DB::table('board_flags')->where('board_id', $board->id)->delete();
+        });
     }
 
     /**
@@ -42,7 +46,7 @@ class GameBoard extends Model
      */
     public function scopeWithoutCellData($query): void
     {
-        $query->select(['id', 'width', 'height', 'mine_count', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'revealed_count', 'created_at', 'updated_at']);
+        $query->select(['id', 'width', 'height', 'mine_count', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'flags_table', 'revealed_count', 'created_at', 'updated_at']);
     }
 
     /**
@@ -92,7 +96,7 @@ class GameBoard extends Model
             return;
         }
 
-        $query->select(['id', 'width', 'height', 'mine_count', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'revealed_count', 'created_at', 'updated_at'])
+        $query->select(['id', 'width', 'height', 'mine_count', 'revealed', 'flagged', 'status', 'mutations', 'is_current', 'slug', 'name', 'chording_enabled', 'preview_slug', 'owner_id', 'cells_table', 'flags_table', 'revealed_count', 'created_at', 'updated_at'])
             ->selectRaw('md5(mines::text) as mines_digest');
     }
 
@@ -101,11 +105,28 @@ class GameBoard extends Model
      */
     public function getAttribute($key)
     {
+        if ($key === 'flagged' && $this->exists && $this->usesFlagsTable()) {
+            return $this->flagEntries();
+        }
+
         if ($key === 'mines' && $this->exists && ! array_key_exists('mines', $this->attributes) && isset($this->attributes['mines_digest'])) {
             $this->hydrateDeferredMines((string) $this->attributes['mines_digest']);
         }
 
         return parent::getAttribute($key);
+    }
+
+    /**
+     * Flags of a table-backed board live in `board_flags`; they're changed
+     * through addFlag()/removeFlag(), never by assigning the whole list.
+     */
+    public function setAttribute($key, $value)
+    {
+        if ($key === 'flagged' && ! empty($value) && ! empty($this->attributes['flags_table'])) {
+            throw new \LogicException('Flags of a table-backed board are stored in board_flags; use GameBoard::addFlag()/removeFlag().');
+        }
+
+        return parent::setAttribute($key, $value);
     }
 
     private function hydrateDeferredMines(string $digest): void
@@ -322,8 +343,9 @@ class GameBoard extends Model
      */
     private function floodRevealViaTable(array $seeds, int $playerId): array
     {
-        $flagSet = $this->flaggedIdxSet();
-        $mineSet = array_flip($this->mines ?? []);
+        $flagsInTable = $this->usesFlagsTable();
+        $flagSet = $flagsInTable ? [] : $this->flaggedIdxSet();
+        $mineSet = $this->mineSet();
         $known = [];     // idx => true: revealed before, or during, this flood
         $looked = [];    // idx => true: already checked against the table
         $queued = [];
@@ -350,6 +372,9 @@ class GameBoard extends Model
             foreach (array_chunk($unchecked, 5000) as $chunk) {
                 foreach (DB::table('board_cells')->where('board_id', $this->id)->whereIn('idx', $chunk)->pluck('idx') as $revealedIdx) {
                     $known[(int) $revealedIdx] = true;
+                }
+                if ($flagsInTable) {
+                    $flagSet += $this->flagsAmong($chunk);
                 }
             }
 
@@ -397,6 +422,7 @@ class GameBoard extends Model
     {
         return static::create([
             'cells_table' => true,
+            'flags_table' => true,
             'width' => $width,
             'height' => $height,
             'mine_count' => $mineCount,
@@ -469,6 +495,18 @@ class GameBoard extends Model
 
         shuffle($available);
         $this->mines = array_slice($available, 0, $this->mine_count);
+        $this->mineSetMemo = null;
+
+        // A flag placed before the first click was stored without knowing
+        // which cells are mines; reconcile it now.
+        if ($this->usesFlagsTable() && $this->exists) {
+            $mineSet = $this->mineSet();
+            foreach (DB::table('board_flags')->where('board_id', $this->id)->pluck('idx') as $flagIdx) {
+                DB::table('board_flags')->where('board_id', $this->id)->where('idx', $flagIdx)
+                    ->update(['is_mine' => isset($mineSet[(int) $flagIdx])]);
+            }
+            $this->flagsMemo = null;
+        }
     }
 
     // ─── BFS flood-reveal ────────────────────────────────────────────────────
@@ -623,6 +661,166 @@ class GameBoard extends Model
         if ($this->hasMutation('no_flagging')) {
             return true;
         }
+
+        return $this->allMinesFlagged();
+    }
+
+    // ─── Flags ───────────────────────────────────────────────────────────────
+
+    /**
+     * Memo of every flag as `[idx, player_id, placed_at, detonated]` for
+     * table-backed boards; dropped whenever a flag is added or removed.
+     *
+     * @var array<int, array{0: int, 1: int, 2: int, 3: bool}>|null
+     */
+    private ?array $flagsMemo = null;
+
+    /** @var array<int, bool>|null */
+    private ?array $mineSetMemo = null;
+
+    /**
+     * Whether this board keeps its flags in `board_flags` rather than in the
+     * `flagged` JSON column.
+     */
+    public function usesFlagsTable(): bool
+    {
+        return (bool) ($this->attributes['flags_table'] ?? false);
+    }
+
+    /**
+     * @return array<int, bool> idx => true for every mine
+     */
+    public function mineSet(): array
+    {
+        return $this->mineSetMemo ??= array_flip($this->mines ?? []);
+    }
+
+    /**
+     * Every flag as `[idx, player_id, placed_at, detonated]`. Loads the whole
+     * board's flags, so keep it off the hot path.
+     *
+     * @return array<int, array{0: int, 1: int, 2: int, 3: bool}>
+     */
+    public function flagEntries(): array
+    {
+        if (! $this->usesFlagsTable()) {
+            return array_values(array_filter($this->flagged ?? [], 'is_array'));
+        }
+
+        if (! $this->exists) {
+            return [];
+        }
+
+        if ($this->flagsMemo === null) {
+            $entries = [];
+            foreach (DB::table('board_flags')->where('board_id', $this->id)->cursor() as $row) {
+                $entries[] = [(int) $row->idx, (int) $row->player_id, (int) $row->placed_at, (bool) $row->detonated];
+            }
+            $this->flagsMemo = $entries;
+        }
+
+        return $this->flagsMemo;
+    }
+
+    /**
+     * @return array{0: int, 1: int, 2: int, 3: bool}|null
+     */
+    public function flagEntry(int $idx): ?array
+    {
+        if (! $this->usesFlagsTable()) {
+            foreach ($this->flagEntries() as $entry) {
+                if ($entry[0] === $idx) {
+                    return [$entry[0], $entry[1], $entry[2] ?? 0, ! empty($entry[3])];
+                }
+            }
+
+            return null;
+        }
+
+        $row = DB::table('board_flags')->where('board_id', $this->id)->where('idx', $idx)->first();
+
+        return $row ? [(int) $row->idx, (int) $row->player_id, (int) $row->placed_at, (bool) $row->detonated] : null;
+    }
+
+    public function isFlagged(int $idx): bool
+    {
+        return $this->usesFlagsTable()
+            ? DB::table('board_flags')->where('board_id', $this->id)->where('idx', $idx)->exists()
+            : isset($this->flaggedIdxSet()[$idx]);
+    }
+
+    /**
+     * Which of the given cells are flagged.
+     *
+     * @param  array<int, int>  $idxs
+     * @return array<int, bool> idx => true, flagged cells only
+     */
+    public function flagsAmong(array $idxs): array
+    {
+        if (! $this->usesFlagsTable()) {
+            return array_intersect_key($this->flaggedIdxSet(), array_flip($idxs));
+        }
+
+        $set = [];
+        foreach (DB::table('board_flags')->where('board_id', $this->id)->whereIn('idx', $idxs)->pluck('idx') as $idx) {
+            $set[(int) $idx] = true;
+        }
+
+        return $set;
+    }
+
+    public function playerFlagCount(int $playerId): int
+    {
+        if (! $this->usesFlagsTable()) {
+            return count(array_filter($this->flagEntries(), fn ($entry) => $entry[1] === $playerId));
+        }
+
+        return DB::table('board_flags')->where('board_id', $this->id)->where('player_id', $playerId)->count();
+    }
+
+    public function addFlag(int $idx, int $playerId, int $placedAt, bool $detonated = false): void
+    {
+        if (! $this->usesFlagsTable()) {
+            $entry = $detonated ? [$idx, $playerId, $placedAt, true] : [$idx, $playerId, $placedAt];
+            $this->flagged = array_merge($this->flagEntries(), [$entry]);
+
+            return;
+        }
+
+        DB::table('board_flags')->insert([
+            'board_id' => $this->id,
+            'idx' => $idx,
+            'player_id' => $playerId,
+            'placed_at' => $placedAt,
+            'detonated' => $detonated,
+            'is_mine' => isset($this->mineSet()[$idx]),
+        ]);
+        $this->flagsMemo = null;
+    }
+
+    public function removeFlag(int $idx): void
+    {
+        if (! $this->usesFlagsTable()) {
+            $this->flagged = array_values(array_filter($this->flagEntries(), fn ($entry) => $entry[0] !== $idx));
+
+            return;
+        }
+
+        DB::table('board_flags')->where('board_id', $this->id)->where('idx', $idx)->delete();
+        $this->flagsMemo = null;
+    }
+
+    /**
+     * Whether every mine has a flag on it.
+     */
+    public function allMinesFlagged(): bool
+    {
+        $mines = $this->mines ?? [];
+
+        if ($this->usesFlagsTable()) {
+            return DB::table('board_flags')->where('board_id', $this->id)->where('is_mine', true)->count() >= count($mines);
+        }
+
         $flaggedSet = $this->flaggedIdxSet();
         foreach ($mines as $mineIdx) {
             if (! isset($flaggedSet[$mineIdx])) {

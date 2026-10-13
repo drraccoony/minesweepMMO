@@ -429,9 +429,7 @@ class BotPlay extends Command
                 return;
             } // already flagged
 
-            $fresh->flagged = array_merge($fresh->flagged ?? [], [
-                [$cell['idx'], $player->id, time(), false],
-            ]);
+            $fresh->addFlag($cell['idx'], $player->id, time());
             $won = $fresh->isWon();
             if ($won) {
                 $fresh->status = 'won';
@@ -461,9 +459,7 @@ class BotPlay extends Command
         DB::transaction(function () use ($player, $board, $cell, $room, $channel, $until) {
             $fresh = GameBoard::lockForUpdate()->find($board->id);
 
-            $fresh->flagged = array_merge($fresh->flagged ?? [], [
-                [$cell['idx'], $player->id, time(), true],
-            ]);
+            $fresh->addFlag($cell['idx'], $player->id, time(), true);
             $won = $fresh->isWon();
             if ($won) {
                 $fresh->status = 'won';

@@ -339,11 +339,10 @@ class GameController extends Controller
                 $board->status = 'playing';
             }
 
-            $flagSet = $board->flaggedIdxSet();
-            $mineSet = array_flip($board->mines ?? []);
+            $mineSet = $board->mineSet();
             $idx = $y * $board->width + $x;
 
-            if (array_key_exists($idx, $flagSet) || $board->isRevealed($idx)) {
+            if ($board->isRevealed($idx) || $board->isFlagged($idx)) {
                 return ['result' => ['ok' => false, 'reason' => 'already_done']];
             }
 
@@ -357,7 +356,7 @@ class GameController extends Controller
             // Mine hit — flag the cell as a confirmed mine so others can't accidentally trigger it,
             // then bail from the transaction (timeout is written to cache outside).
             if (array_key_exists($idx, $mineSet)) {
-                $board->flagged = array_merge($board->flagged ?? [], [[$idx, $player->id, time(), true]]);
+                $board->addFlag($idx, $player->id, time(), true);
                 if ($board->isWon()) {
                     $board->status = 'won';
                 }
@@ -562,40 +561,30 @@ class GameController extends Controller
                 }
             }
 
-            // Normalize to [[idx, player_id], ...], dropping any legacy plain-int entries
-            $flaggedPairs = array_values(array_filter($board->flagged ?? [], 'is_array'));
-            $existingKey = null;
-            foreach ($flaggedPairs as $k => [$fIdx]) {
-                if ($fIdx === $idx) {
-                    $existingKey = $k;
-                    break;
-                }
-            }
+            $existing = $board->flagEntry($idx);
 
-            if ($existingKey !== null) {
+            if ($existing !== null) {
                 // Only the flag owner may remove their own flag
-                if ($flaggedPairs[$existingKey][1] !== $playerId) {
+                if ($existing[1] !== $playerId) {
                     return ['result' => ['ok' => false, 'reason' => 'not_owner'], 'event' => null];
                 }
                 // Detonated mine flags are permanent — nobody can remove them
-                if (! empty($flaggedPairs[$existingKey][3])) {
+                if ($existing[3]) {
                     return ['result' => ['ok' => false, 'reason' => 'detonated_mine'], 'event' => null];
                 }
-                array_splice($flaggedPairs, $existingKey, 1);
+                $board->removeFlag($idx);
                 $isFlagged = false;
             } else {
                 // Cap: max active flags per player. Grows with demonstrated skill —
                 // see Player::flagLimit().
                 $flagLimit = $player->flagLimit();
-                $playerFlagCount = count(array_filter($flaggedPairs, fn ($e) => $e[1] === $playerId));
-                if ($playerFlagCount >= $flagLimit) {
+                if ($board->playerFlagCount($playerId) >= $flagLimit) {
                     return ['result' => ['ok' => false, 'reason' => 'flag_limit', 'limit' => $flagLimit], 'event' => null];
                 }
                 $placedAt = time();
-                $flaggedPairs[] = [$idx, $playerId, $placedAt];
+                $board->addFlag($idx, $playerId, $placedAt);
                 $isFlagged = true;
             }
-            $board->flagged = $flaggedPairs;
             $won = $isFlagged && $board->isWon();
             if ($won) {
                 $board->status = 'won';
@@ -705,8 +694,7 @@ class GameController extends Controller
                 return ['result' => ['ok' => false, 'reason' => 'not_a_number']];
             }
 
-            $flagSet = $board->flaggedIdxSet();
-            $mineSet = array_flip($board->mines ?? []);
+            $mineSet = $board->mineSet();
 
             // Collect the 8 neighbours
             $neighbours = [];
@@ -722,6 +710,8 @@ class GameController extends Controller
                     }
                 }
             }
+
+            $flagSet = $board->flagsAmong(array_map(fn ($n) => $n[1] * $board->width + $n[0], $neighbours));
 
             // Adjacent flag count must exactly equal the cell number
             $adjFlagCount = 0;
@@ -758,7 +748,7 @@ class GameController extends Controller
             $allNewCells = $safeCellsToReveal ? $board->floodRevealBatch($safeCellsToReveal, $player->id) : [];
 
             if ($mineHitIdx !== null) {
-                $board->flagged = array_merge($board->flagged ?? [], [[$mineHitIdx, $player->id, time(), true]]);
+                $board->addFlag($mineHitIdx, $player->id, time(), true);
                 if ($board->isWon()) {
                     $board->status = 'won';
                 }
