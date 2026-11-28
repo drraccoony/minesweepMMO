@@ -72,8 +72,7 @@ export const PALETTE_CLASSIC = {
     ],
 };
 
-// Active board palette; swapped by setIconTheme(). Kept as `C` since every
-// render call site below already reads C.<field> directly.
+// Active board palette; swapped by setIconTheme().
 export let C = PALETTE_MODERN;
 
 // ─── Gameboard theme (icons + colors) ─────────────────────────────────────────
@@ -89,17 +88,16 @@ export const THEMES = {
     midnight:    { icons: 'emoji',  palette: PALETTE_MIDNIGHT },
 };
 
-// Board glyphs per icon set. "emoji" draws the emoji as before; "fa" draws a Font
-// Awesome solid glyph (its private-use-area codepoint) in a matching color, since
-// unlike color emoji, FA glyphs are painted with the canvas fill color. "sprite" is
-// drawn from scratch with canvas primitives below — an original vector recreation
-// of the classic mine/flag look, not a copy of any existing artwork.
+// Board glyphs per icon set. "emoji" draws the emoji; "fa" draws a Font Awesome
+// solid glyph (its private-use-area codepoint) in a matching color, since unlike
+// color emoji, FA glyphs are painted with the canvas fill color. "sprite" is drawn
+// with canvas primitives below.
 export const BOARD_ICONS = {
     flag:      { emoji: '🚩', fa: '\uf024', faColor: '#ffffff' },
     explosion: { emoji: '💥', fa: '\ue4e9', faColor: '#ef4444' },
 };
 
-// Original vector recreation of a classic spiky mine: a black ball with 8 radiating
+// Classic spiky mine: a black ball with 8 radiating
 // spikes and a small highlight dot, sized relative to the cell.
 function drawClassicMineSprite(ctx, x, y, size) {
     const r = size * 0.28;
@@ -126,7 +124,7 @@ function drawClassicMineSprite(ctx, x, y, size) {
     ctx.fill();
 }
 
-// Original vector recreation of a classic red flag on a black pole and base.
+// Classic red flag on a black pole and base.
 function drawClassicFlagSprite(ctx, x, y, size) {
     const poleX  = x - size * 0.08;
     const top    = y - size * 0.32;

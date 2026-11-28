@@ -23,22 +23,13 @@ use Illuminate\Contracts\Database\Eloquent\CastsAttributes;
  * text sidesteps that entirely and stays trivially portable across
  * Postgres/MySQL/SQLite.
  *
- * A previous version of this cast used a fixed-size buffer addressed
- * positionally by idx (`width * height * 5` bytes, always, however few
- * cells were actually revealed) to get O(1) lookups. In practice that traded
- * a real problem (JSON parsing cost growing across a board's life) for a
- * worse one: every board, even one with a single revealed cell, paid the
- * full board-area encode/decode cost on every click. `self::SPARSE_MARKER`
- * (a byte value no legacy record could start with — legacy byte 0 is always
- * a count 0-8 or the legacy `0xFF` "unrevealed" sentinel) lets `unpack()`
- * tell the two formats apart, so already-migrated rows keep decoding
- * correctly while every new write uses the sparse layout.
+ * Rows may also hold the legacy fixed-size format, addressed positionally
+ * by idx (`width * height * 5` bytes). `self::SPARSE_MARKER` is a byte value
+ * no legacy record can start with (legacy byte 0 is always a count 0-8 or
+ * the `0xFF` "unrevealed" sentinel), so `unpack()` can tell the two apart.
+ * New writes always use the sparse layout.
  *
- * `get()`/`set()` still deal in the `[[idx, count, player_id], ...]` array
- * shape every consumer (GameController, BoardController,
- * BoardPreviewController, AdminController, Player::applyWinFlagBonuses,
- * BackfillBoardScores, BotPlay) already expects, so this is a drop-in
- * replacement for the previous `'array'` cast — nothing else needs to change.
+ * `get()`/`set()` deal in the `[[idx, count, player_id], ...]` array shape.
  *
  * @implements CastsAttributes<array<int, array{0: int, 1: int, 2: int}>, array<int, array{0: int, 1: int, 2?: int}>>
  */
@@ -237,9 +228,8 @@ class PackedRevealedCast implements CastsAttributes
     }
 
     /**
-     * Decodes a buffer written by the previous fixed-size, area-addressed
-     * format, so rows migrated before this change keep working until they're
-     * next saved (at which point they're rewritten in the sparse format).
+     * Decodes a buffer in the legacy fixed-size, area-addressed format. Such
+     * rows are rewritten in the sparse format the next time they're saved.
      *
      * @return array<int, array{0: int, 1: int, 2: int}>
      */

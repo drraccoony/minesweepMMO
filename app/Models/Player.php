@@ -85,7 +85,7 @@ class Player extends Model
 
     /**
      * Readable text color (#0f172a or #ffffff) for a background of the given hex color.
-     * Mirrors the isLightColor() contrast formula used client-side in game.js.
+     * Mirrors the isLightColor() contrast formula in resources/js/game/player.js.
      */
     public static function textColorFor(string $hex): string
     {

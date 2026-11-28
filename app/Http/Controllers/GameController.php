@@ -724,10 +724,9 @@ class GameController extends Controller
                 return ['result' => ['ok' => false, 'reason' => 'flag_count_mismatch']];
             }
 
-            // Walk unflagged, unrevealed neighbours in order; stop entirely at the
-            // first mine (matching the original per-neighbour early-exit), collecting
-            // the safe ones so they can be flood-revealed in a single batch call
-            // instead of once per neighbour.
+            // Walk unflagged, unrevealed neighbours in order and stop at the first
+            // mine, collecting the safe ones so they can be flood-revealed in a
+            // single batch call.
             $safeCellsToReveal = [];
             $mineHitIdx = null;
             $revealedNeighbours = $board->revealedCountsAt(array_map(fn ($n) => $n[1] * $board->width + $n[0], $neighbours));

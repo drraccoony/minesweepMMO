@@ -60,7 +60,7 @@ class MinesHitTrackingTest extends TestCase
             'mines_hit' => 1,
         ]);
 
-        // players.mines_hit (lifetime) still increments as before.
+        // players.mines_hit (lifetime) increments too.
         $this->assertSame(1, $player->fresh()->mines_hit);
     }
 

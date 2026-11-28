@@ -51,7 +51,7 @@ class PublicGameHistoryTest extends TestCase
             'win_flag_bonus' => 2,
         ]);
 
-        // Lifetime totals still get folded in and the live score resets as before.
+        // Lifetime totals are folded in and the live score resets.
         $player->refresh();
         $this->assertSame(0, $player->score);
         $this->assertSame(0, $player->cells_cleared);

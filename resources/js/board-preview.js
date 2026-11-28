@@ -18,7 +18,7 @@ for (const [idx, color, username, detonated] of state.flagged) {
     flagged.set(idx, { color, username, detonated });
 }
 
-// Matches PALETTE_MODERN in game.js — the default board theme.
+// Matches PALETTE_MODERN in game/theme.js — the default board theme.
 const C = {
     bg: '#0f172a',
     unrevealed: '#334155',
@@ -76,8 +76,8 @@ function render() {
     const x1 = Math.min(state.width - 1, Math.ceil((canvas.width - pan.x) / cellPx));
     const y1 = Math.min(state.height - 1, Math.ceil((canvas.height - pan.y) / cellPx));
 
-    // Below this cell size, even a stroked border is illegible noise — match
-    // game.js's own cutoff (render()'s `cellPx < 2` fast path) exactly.
+    // Below this cell size, even a stroked border is illegible noise — matches
+    // the `cellPx < 2` fast path in game/render.js.
     const ultraFast = cellPx < 2;
     // Below this, keep borders but skip text/icons (matches drawCell()'s cutoff).
     const noText = cellPx < 8;

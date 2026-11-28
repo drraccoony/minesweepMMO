@@ -81,7 +81,7 @@ let cursors = [];
 // reads as a more natural drift than a straight horizontal/vertical sweep).
 let vel = { x: 0, y: 0 };
 
-// Matches PALETTE_MODERN in game.js — the default board theme.
+// Matches PALETTE_MODERN in game/theme.js — the default board theme.
 const C = {
     bg: '#0f172a',
     unrevealed: '#334155',

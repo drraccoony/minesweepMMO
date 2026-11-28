@@ -590,14 +590,6 @@
     </div>
     @endif
 
-    {{-- General overlay (unused for win — kept for future use) --}}
-    <div id="overlay" class="hidden fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm z-20">
-        <div class="bg-slate-800 border border-slate-600 rounded-2xl shadow-2xl p-10 text-center max-w-sm w-full mx-4">
-            <h1 id="overlay-title" class="text-4xl font-bold mb-3"></h1>
-            <p  id="overlay-sub"   class="text-slate-300 mb-6"></p>
-        </div>
-    </div>
-
     {{-- Toast notification --}}
     <div id="toast"
          class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-50 bg-slate-800 border border-slate-600 text-slate-200 text-sm font-medium rounded-xl shadow-2xl px-5 py-3 pointer-events-none transition-opacity duration-300">

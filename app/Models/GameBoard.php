@@ -42,7 +42,7 @@ class GameBoard extends Model
      * times that once decoded into PHP arrays). Use for listings and lookups
      * that never touch cell data.
      *
-     * @param  \Illuminate\Database\Eloquent\Builder<self>  $query
+     * @param  Builder<self>  $query
      */
     public function scopeWithoutCellData($query): void
     {
@@ -514,7 +514,7 @@ class GameBoard extends Model
     /**
      * Flood-reveal starting from (x, y).
      * Returns newly revealed cells as [[idx, count], ...].
-     * Stores [[idx, count, player_id], ...] internally (third element added for heatmap attribution).
+     * Stores [[idx, count, player_id], ...] internally (player_id drives heatmap attribution).
      */
     public function floodReveal(int $x, int $y, int $playerId = 0): array
     {

@@ -125,18 +125,6 @@ export function setupWinSummary() {
     });
 }
 
-// ─── General overlay ─────────────────────────────────────────────────────────
-
-export function showOverlay(title, sub) {
-    document.getElementById('overlay-title').textContent = title;
-    document.getElementById('overlay-sub').textContent   = sub;
-    document.getElementById('overlay').classList.remove('hidden');
-}
-
-export function hideOverlay() {
-    document.getElementById('overlay').classList.add('hidden');
-}
-
 // ─── Timeout overlay with countdown ─────────────────────────────────────────
 
 let countdownInterval = null;

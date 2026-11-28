@@ -69,7 +69,7 @@ export function recordCursor(playerId, cx, cy, color, username, isDeveloper = fa
 
 let cursorPollTimer = null;
 
-// Periodic reconciliation poll — near-real-time movement now arrives via the
+// Periodic reconciliation poll — near-real-time movement arrives via the
 // `.cursor.moved` broadcast (see setupEcho), so this just keeps last_active_at
 // fresh and catches anything a dropped WebSocket message missed.
 export function startCursorPoll() {
@@ -370,7 +370,7 @@ function rainbowGradient(sx, sy, cellPx, now) {
 
 // Draws a cell's border. Under the Windows-Classic palette this is a Windows-95-style
 // 3D bevel (raised for closed/flagged cells, sunken for revealed ones); otherwise a
-// flat stroke, matching the original single-strokeRect look.
+// flat stroke.
 function drawCellBorder(ctx, sx, sy, cellPx, raised) {
     if (C !== PALETTE_CLASSIC) {
         ctx.strokeStyle = raised ? C.unrevBorder : C.revBorder;
@@ -433,11 +433,8 @@ function getUnrevealedTile() {
 
 // Fills an unrevealed cell: a flat fillRect for palettes without a highlight
 // tone, or (e.g. PALETTE_MIDNIGHT) a cached gradient tile stretched over the
-// cell. A first version built a fresh CanvasGradient per cell every frame via
-// createLinearGradient — fine for a few dozen cells, but with thousands on
-// screen at once (zoomed out on a large board) that per-cell allocation and
-// color-stop parsing tanked frame time. Blitting one small pre-rendered tile
-// with drawImage is effectively as cheap as a solid fillRect.
+// cell. Creating a CanvasGradient per cell is too slow with thousands of cells
+// on screen; blitting one pre-rendered tile costs about the same as fillRect.
 function fillUnrevealedCell(sx, sy, cellPx) {
     if (!C.unrevealedHi) {
         ctx.fillStyle = C.unrevealed;
