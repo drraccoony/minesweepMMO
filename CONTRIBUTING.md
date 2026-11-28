@@ -49,6 +49,10 @@ The commands below use `docker compose exec -u sail laravel.test ...`. If you pr
 
 Keep pull requests focused on one change; several small PRs are easier to review than one large one.
 
+## AI-assisted contributions
+
+AI tools are welcome as productivity aids, but you are responsible for everything you submit. Read the [AI Contributions Policy](.github/AI_POLICY.md) before opening a pull request that involves AI-generated code or text.
+
 ## Things to keep in mind
 
 - **Real-time performance matters.** Boards can be very large and have many players at once. Be careful with anything that runs on every reveal, flag or cursor move, on both the server (`GameController`, `GameBoard`) and the client (`resources/js/game/render.js`).
