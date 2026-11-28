@@ -3,6 +3,10 @@
 # Minesweep Online
 
 [![Tests](https://github.com/drraccoony/minesweepMMO/actions/workflows/tests.yml/badge.svg)](https://github.com/drraccoony/minesweepMMO/actions/workflows/tests.yml)
+[![License: AGPL v3](https://img.shields.io/github/license/drraccoony/minesweepMMO)](LICENSE)
+[![Telegram](https://img.shields.io/badge/Telegram-join%20chat-26A5E4?logo=telegram&logoColor=white)](https://t.me/minesweep_online)
+![PHP 8.5](https://img.shields.io/badge/PHP-8.5-777BB4?logo=php&logoColor=white)
+![Laravel 13](https://img.shields.io/badge/Laravel-13-FF2D20?logo=laravel&logoColor=white)
 
 A massively multiplayer take on Minesweeper: everyone plays on one huge shared board in real time. Players can also create private rooms with their own boards.
 
