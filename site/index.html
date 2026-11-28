@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Minesweep Online</title>
+    <meta name="description" content="Minesweep Online, the massively multiplayer Minesweeper, is offline for now. It's open source on GitHub.">
+    <meta property="og:title" content="Minesweep Online">
+    <meta property="og:description" content="The massively multiplayer Minesweeper is offline for now, and open source on GitHub.">
+    <meta property="og:image" content="https://minesweeponline.com/one.jpg">
+    <meta property="og:url" content="https://minesweeponline.com/">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚩</text></svg>">
+    <style>
+        :root { color-scheme: dark; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            background: #000;
+            color: #cbd5e1;
+            font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        }
+        main { max-width: 560px; padding: 32px 16px; text-align: center; }
+        h1 { color: #f1f5f9; font-size: 2rem; margin: 0 0 20px; }
+        img { display: block; width: 100%; height: auto; margin: 0 0 24px; border-radius: 8px; }
+        p { margin: 0 0 16px; }
+        a { color: #60a5fa; }
+        .buttons {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 12px;
+            margin-top: 8px;
+        }
+        .button {
+            display: inline-block;
+            padding: 10px 18px;
+            border-radius: 8px;
+            background: #3b82f6;
+            color: #fff;
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .button:hover { background: #2563eb; }
+        .button.secondary { background: #1e293b; border: 1px solid #334155; padding: 9px 17px; }
+        .button.secondary:hover { background: #334155; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Minesweep Online</h1>
+    <img src="one.jpg" width="1280" height="725" alt="The shared Minesweeper board mid-game, with players' flags and a live leaderboard">
+    <p>Minesweep Online was a massively multiplayer Minesweeper, where everyone played on one huge shared board in real time.</p>
+    <p>The game is offline for now, but the whole project is open source. You can read the code or run your own copy.</p>
+    <div class="buttons">
+        <a class="button" href="https://github.com/drraccoony/minesweepMMO">View it on GitHub</a>
+        <a class="button secondary" href="https://t.me/minesweep_online">Telegram Groupchat</a>
+    </div>
+</main>
+</body>
+</html>
