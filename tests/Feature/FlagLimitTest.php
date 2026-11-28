@@ -75,10 +75,14 @@ class FlagLimitTest extends TestCase
 
     public function test_flagging_is_blocked_once_the_players_dynamic_limit_is_reached(): void
     {
+        // Keep the limit small enough that the quota and the next flag fit on the board,
+        // whatever GAME_FLAG_LIMIT is set to in the local environment.
+        config(['game.flag_limit' => 20]);
+
         $player = $this->makePlayer('cappedplayer');
         $board = $this->makeBoard(['width' => 10, 'height' => 10, 'mine_count' => 0, 'mines' => []]);
 
-        // Fill the player's flag quota directly (limit defaults to config('game.flag_limit')).
+        // Fill the player's flag quota directly.
         $limit = $player->flagLimit();
         $flagged = [];
         for ($i = 0; $i < $limit; $i++) {

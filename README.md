@@ -2,6 +2,8 @@
 
 # Minesweep Online
 
+[![Tests](https://github.com/drraccoony/minesweepMMO/actions/workflows/tests.yml/badge.svg)](https://github.com/drraccoony/minesweepMMO/actions/workflows/tests.yml)
+
 A massively multiplayer take on Minesweeper: everyone plays on one huge shared board in real time. Players can also create private rooms with their own boards.
 
 Built with Laravel, PostgreSQL, and [Laravel Reverb](https://laravel.com/docs/reverb) for real-time WebSockets.
