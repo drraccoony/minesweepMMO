@@ -14,7 +14,7 @@ For larger changes, open an issue to discuss the idea before you start writing c
 
 ## Security issues
 
-Please **don't** open a public issue for security vulnerabilities. Report them privately through GitHub's [private vulnerability reporting](https://github.com/drraccoony/minesweepMMO/security/advisories/new) instead.
+Please **don't** open a public issue for security vulnerabilities. See [SECURITY.md](SECURITY.md) for how to report them privately.
 
 ## Development setup
 
