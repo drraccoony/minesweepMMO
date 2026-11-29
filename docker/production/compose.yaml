@@ -1,0 +1,45 @@
+# Self-hosting example. Copy this file somewhere, fill in the values, then:
+#   docker compose up -d
+# The game is then served on http://<host>:8000 (websockets included).
+
+services:
+    app:
+        image: ghcr.io/drraccoony/minesweepmmo:latest
+        restart: unless-stopped
+        ports:
+            - '8000:80'
+        environment:
+            APP_URL: 'http://localhost:8000'
+            # Generate: echo "base64:$(openssl rand -base64 32)"
+            APP_KEY: 'base64:CHANGE_ME'
+            # Any long random string, e.g. `openssl rand -hex 32`.
+            REVERB_APP_SECRET: 'CHANGE_ME'
+            # Password for /admin. Leave empty to disable admin login.
+            ADMIN_PASSWORD: ''
+            DB_HOST: db
+            DB_DATABASE: minesweepmmo
+            DB_USERNAME: minesweepmmo
+            DB_PASSWORD: 'CHANGE_ME'
+            # Cloudflare Turnstile. These are Cloudflare's public test keys (always pass).
+            TURNSTILE_SITE_KEY: '1x00000000000000000000AA'
+            TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA'
+        depends_on:
+            db:
+                condition: service_healthy
+
+    db:
+        image: postgres:18-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: minesweepmmo
+            POSTGRES_USER: minesweepmmo
+            POSTGRES_PASSWORD: 'CHANGE_ME'
+        volumes:
+            - db-data:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-q', '-d', 'minesweepmmo', '-U', 'minesweepmmo']
+            interval: 5s
+            retries: 10
+
+volumes:
+    db-data:

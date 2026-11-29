@@ -81,6 +81,20 @@ The container definitions live in `docker/8.5/`. `supervisord.conf` there contro
 - **No live updates**: run `docker compose logs laravel.test` and check that Reverb started on port 8080. Don't also run `artisan reverb:start` by hand, because the container already runs it.
 - **Permission errors in `storage/` or `vendor/`**: `WWWUSER`/`WWWGROUP` don't match your user. Fix them in `.env` and run `docker compose up -d --build`.
 
+## Self-hosting with the Docker image
+
+A ready-to-run image is published to `ghcr.io/drraccoony/minesweepmmo`. It runs the web server, Reverb (websockets) and the queue worker in one container. All it needs is PostgreSQL.
+
+1. Download [`docker/production/compose.yaml`](docker/production/compose.yaml).
+2. Replace every `CHANGE_ME`. Generate `APP_KEY` with `echo "base64:$(openssl rand -base64 32)"` and `REVERB_APP_SECRET` with `openssl rand -hex 32`. Use the same database password in both services.
+3. Run `docker compose up -d` and open http://localhost:8000.
+
+Migrations run automatically every time the container starts, so to update you just run `docker compose pull && docker compose up -d`.
+
+Everything is served on port 80 inside the container, websockets included (on `/app`), so a reverse proxy only has to forward a single port. If the proxy terminates HTTPS, make it send `X-Forwarded-Proto` and set `APP_URL` to your public `https://` URL. Any variable from `.env.example` can be set in `environment:`, for example `MAIL_*` to send real email (by default email is only written to the logs).
+
+To build the image yourself: `docker build -f docker/production/Dockerfile -t minesweepmmo .`
+
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md).
